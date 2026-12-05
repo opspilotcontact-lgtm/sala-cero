@@ -483,11 +483,16 @@ export class Vispera {
       const d = h.getWorldPosition(new THREE.Vector3()).distanceTo(p);
       if (d < dmin) { dmin = d; mejor = h; }
     }
+    const micro = this.estudio.microG;
+    if (!mejor && micro.getWorldPosition(new THREE.Vector3()).setY(micro.getWorldPosition(new THREE.Vector3()).y + 0.12).distanceTo(p) < 0.15) mejor = micro;
     if (mejor) { mando.attach(mejor); this.agarres.set(mando, mejor); this.#tic(); }
   }
   soltar(mando) {
     const h = this.agarres.get(mando); if (!h) return;
-    this.g.attach(h); h.userData.colgado = true; this.agarres.delete(mando);
+    this.agarres.delete(mando);
+    // el micro vuelve a su sitio en la mesa
+    if (h === this.estudio.microG) { this.g.add(h); h.position.copy(this.estudio.microCasa.pos); h.rotation.copy(this.estudio.microCasa.rot); return; }
+    this.g.attach(h); h.userData.colgado = true;
   }
 
   // ---------- por fotograma ----------
@@ -502,6 +507,7 @@ export class Vispera {
   paso(dt, puntas) {
     this.toques.paso(puntas, dt);
     this.estudio.paso();
+    this.estudio.pasoMicro(this.tLuz || 0);
     this.reloj = (this.reloj || 0) + dt;
     const pend = this.#pasoPendiente();
     this.flecha.visible = !!pend && !this.impresion;

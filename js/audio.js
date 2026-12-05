@@ -1,3 +1,4 @@
+import { cargarMuestra, alReves } from './micro.js';
 // Motor de audio: un solo reloj (AudioContext) para la base, la batería y las luces.
 // La batería suena con muestras reales si existen en assets/bateria/<pieza>.(ogg|wav|mp3);
 // si no, con voces sintetizadas (respaldo). La base (sin batería) se genera aquí mismo.
@@ -402,7 +403,19 @@ export class Motor {
     salida.connect(this.baseVol);
     const eco = ctx.createGain(); eco.gain.value = [0, 0.35, 0.8][p.eco ?? 1]; salida.connect(eco).connect(this.eco);
     const sala = ctx.createGain(); sala.gain.value = [0.05, 0.35, 1][p.sala ?? 1]; salida.connect(sala).connect(this.envioBase);
-    if (tipo === 'guitarra') {
+    if (tipo === 'micro' && !this.muestraDe(p.reves)) tipo = 'synth';      // sin muestra grabada: synth
+    if (tipo === 'micro') {
+      // tu muestra: afinada por velocidad (la raíz del acorde en octava media = como la grabaste)
+      const buf = this.muestraDe(p.reves), src = ctx.createBufferSource(); src.buffer = buf;
+      src.playbackRate.value = f / 220;
+      const largo = Math.min(buf.duration / src.playbackRate.value, dur + 0.04);
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.32, t + 0.004);
+      g.gain.setValueAtTime(0.32, t + Math.max(0.005, largo - 0.03)); g.gain.linearRampToValueAtTime(0.0001, t + largo);
+      const lp = this.#filtro('lowpass', [1600, 5000, 14000][brillo], 0.8);
+      let nodo = src.connect(lp);
+      if (dist) { const pre = ctx.createGain(); pre.gain.value = 1 + dist * 2.5; nodo = nodo.connect(pre).connect(this.#saturar(dist === 2)); }
+      nodo.connect(g); src.start(t); src.stop(t + largo + 0.02);
+    } else if (tipo === 'guitarra') {
       // power chord: raíz, quinta y octava; púa + saturación + pantalla de amplificador
       const pico = [0.09, 0.07, 0.055][dist];
       g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(pico, t + 0.004);
@@ -438,6 +451,13 @@ export class Motor {
       if (dist) { const pre = ctx.createGain(); pre.gain.value = 1 + dist * 2; lp.connect(pre).connect(this.#saturar(dist === 2)).connect(g); }
       else lp.connect(g);
     }
+  }
+
+  // muestra del micro (se carga sola de localStorage la primera vez)
+  fijarMuestra(buf) { this.muestra = buf; this.muestraRev = buf ? alReves(this.ctx, buf) : null; this.muestraLeida = true; }
+  muestraDe(reves) {
+    if (!this.muestraLeida && this.ctx) this.fijarMuestra(cargarMuestra(this.ctx));
+    return reves ? this.muestraRev : this.muestra;
   }
 
   // sonidos de la víspera

@@ -1,4 +1,4 @@
-import { bajoActivo, frecuenciaRiff, duracionPasos } from './estudio.js';
+import { bajoActivo, frecuenciaRiff, duracionPasos, suenaCapa } from './estudio.js';
 // Los temas: un solo motor con 3 estilos (techno, house y hard techno). Todos tienen las mismas partes
 // (intro, subida, drop, break, drop final y final), así la mesa de luces sirve para cualquiera.
 // Cada tema trae su tempo, su tonalidad, la base (sin batería) y la partitura que toca el jugador.
@@ -203,10 +203,10 @@ export class Base {
     }
 
     // tu capa del estudio: en los drops, en la segunda mitad de la subida y al principio del final
-    if (capa && capa.riff[i] >= 0 && (drop || (s.id === 'subida' && c >= 4) || (s.id === 'final' && c < 4))) {
-      const vol = s.id === 'subida' ? 0.6 : 1;
+    if (capa && capa.riff[i] >= 0 && suenaCapa(capa, s.id, c)) {
+      const vol = s.id === 'subida' || s.id === 'intro' ? 0.6 : 1;
       m.instrumento(capa.instrumento, t, frecuenciaRiff(capa, capa.riff[i], ch), T.paso * duracionPasos(capa.riff, i) * 0.95,
-        { brillo: capa.brillo, dist: capa.dist, eco: Math.round(capa.eco * vol), sala: capa.sala });
+        { brillo: capa.brillo, dist: capa.dist, eco: Math.round(capa.eco * vol), sala: capa.sala, reves: capa.reves });
     }
 
     // colchón en la intro y en el break

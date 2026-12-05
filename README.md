@@ -55,3 +55,15 @@ El DJ de hard techno trae un estilo distinto en cada tema: noche 1 «Apertura» 
 - **Víspera guiada**: flecha flotante sobre lo siguiente que hay que tocar, punto amarillo en la pestaña del portátil que falta y lista de pasos en el teléfono.
 - **Tutorial en el primer tema de la noche 1**: ventanas más anchas (±180 ms, perfecto ±65 ms), etiquetas sobre cada pieza con la que toca resaltada, y pistas en el panel (bombo con el gatillo, charles, caja, crash del drop) que no se tapan al fallar. La calibración también muestra las etiquetas y resalta la caja.
 - **Sonido**: murmullo del público que se oye tras la puerta durante el fundido y se abre al entrar; más bajo mientras suena un tema. El público grita al entrar cada drop.
+
+## v0 · cierre (en curso)
+
+- **Imprevistos**: cada víspera Tito plantea uno (rider, lluvia, influencer, vecinos, bebidas, portero) con dos opciones en el teléfono; cambian gasto, público, aforo o energía y salen en el ticket. No se repiten en la partida.
+- **Estudio** (pestaña del portátil): tu capa para la base. Guitarra (power chords saturados), piano eléctrico, synth o **Tu voz**.
+  - Rejilla de 16 pasos × 6 grados (1ª, 2ª, 3ª, 5ª, 7ª, 8ª) relativos al acorde que suene: el riff sigue la armonía de cada tema. Fila de bajo propio (nota / octava) que sustituye al del estilo en los drops.
+  - Grabar: un compás de cuenta con metrónomo y 4 vueltas; lo que tocas en el teclado de la mesa (baqueta, ratón o teclas 1-6) se cuantiza a la rejilla, compensando el retraso calibrado.
+  - Ajustes: brillo, distorsión, eco, sala (reverb), octava y **dónde suena** (drops · + break · todo el tema). «Inspírame» propone un riff.
+  - La capa se guarda en la partida, suena en todos los temas de esa noche y suma un poco de energía inicial.
+- **Micro de la mesa**: botón REC en su base (o «Grabar voz» en el Estudio). Pide permiso, cuenta 3-2-1 y graba 2 s; recorta el silencio, normaliza y guarda la muestra (localStorage, sobrevive entre partidas). Se convierte en el instrumento «Tu voz», afinado por la rejilla, con opción **Al revés**. Se puede agarrar con el botón de agarre y vuelve a su sitio al soltarlo.
+- **Luz en realidad mixta** (`js/luzmr.js`): receptores invisibles sobre los planos que detectan las gafas (paredes, suelo, mesa) y sobre el cuarto virtual que suman la luz al passthrough sin taparlo: foco de prueba con gobo (puntos, rayas, láser), estrobo, brillo de la pantalla del portátil, el trozo de techo que late y luz cálida del amanecer al volver. Al abrir puertas, 2,4 s de láseres y bombo tras la puerta antes del fundido.
+- Pendiente de probar en la Quest: el permiso del micro dentro de la sesión inmersiva y los planos reales.

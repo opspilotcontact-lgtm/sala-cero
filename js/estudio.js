@@ -6,6 +6,7 @@ export const INSTRUMENTOS = [
   { id: 'guitarra', nombre: 'Guitarra' },
   { id: 'piano', nombre: 'Piano' },
   { id: 'synth', nombre: 'Synth' },
+  { id: 'micro', nombre: 'Tu voz' },
 ];
 // filas de la rejilla, de abajo arriba: grados sobre la raíz del acorde que suene
 export const GRADOS = [
@@ -22,10 +23,21 @@ export const AJUSTES = [
   { id: 'eco', nombre: 'Eco', valores: ['No', 'Poco', 'Mucho'] },
   { id: 'sala', nombre: 'Sala', valores: ['Seca', 'Media', 'Catedral'] },
   { id: 'octava', nombre: 'Octava', valores: ['Grave', 'Media', 'Aguda'] },
+  { id: 'donde', nombre: 'Dónde suena', valores: ['Drops', '+ Break', 'Todo'] },
 ];
 
 export function nuevaCapa() {
-  return { instrumento: 'guitarra', riff: Array(16).fill(-1), bajo: Array(16).fill(0), brillo: 1, dist: 1, eco: 1, sala: 1, octava: 1 };
+  return { instrumento: 'guitarra', riff: Array(16).fill(-1), bajo: Array(16).fill(0), brillo: 1, dist: 1, eco: 1, sala: 1, octava: 1, donde: 0, reves: false };
+}
+// capas guardadas con versiones anteriores: completa lo que falte
+export const completarCapa = capa => Object.assign(nuevaCapa(), capa || {});
+// ¿suena tu capa en esta sección del tema? (c = compás dentro de la sección)
+export function suenaCapa(capa, seccion, c) {
+  if (seccion === 'drop' || seccion === 'drop2') return true;
+  if (seccion === 'subida') return c >= 4;
+  if (seccion === 'final') return c < 4 || capa.donde === 2;
+  if (seccion === 'break') return capa.donde >= 1;
+  return capa.donde === 2;                                       // intro
 }
 export const notasCapa = capa => (capa?.riff || []).filter(g => g >= 0).length;
 export const bajoActivo = capa => (capa?.bajo || []).some(b => b > 0);

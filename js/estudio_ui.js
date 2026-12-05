@@ -3,7 +3,8 @@
 // Grabar: un compás de cuenta y luego 4 vueltas; lo que tocas en el teclado se cuantiza a la rejilla.
 import * as THREE from 'three';
 import { Superficie, rect } from './ui.js';
-import { INSTRUMENTOS, GRADOS, AJUSTES, nuevaCapa, inspirar, frecuenciaRiff, duracionPasos, notasCapa } from './estudio.js';
+import { INSTRUMENTOS, GRADOS, AJUSTES, completarCapa, inspirar, frecuenciaRiff, duracionPasos, notasCapa } from './estudio.js';
+import { grabarMicro, guardarMuestra } from './micro.js';
 import { ESTILOS, PROGRESIONES } from './tema.js';
 
 const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
@@ -23,10 +24,77 @@ export class EstudioUI {
     caja.position.set(0, -0.0001, 0.17); vispera.g.add(caja); vispera.g.add(m);
     this.cajaTeclado = caja;
     this.pintarTeclado();
+    this.#micro();
   }
 
-  get capa() { return (this.v.partida.estudio ||= nuevaCapa()); }
+  get capa() {
+    const p = this.v.partida;
+    if (!p.estudio || !('donde' in p.estudio)) p.estudio = completarCapa(p.estudio);
+    return p.estudio;
+  }
+
+  // ---------- el micro de la mesa ----------
+  #micro() {
+    const v = this.v, g = new THREE.Group(); g.position.set(0.47, 0, 0.1); g.rotation.y = -0.5; v.g.add(g);
+    const negro = new THREE.MeshStandardMaterial({ color: '#202127', roughness: 0.4, metalness: 0.7 });
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.012, 0.07), negro); base.position.y = 0.006; g.add(base);
+    const vara = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.13, 8), negro); vara.position.set(0, 0.075, -0.02); g.add(vara);
+    this.rejilla = new THREE.MeshStandardMaterial({ color: '#9aa0aa', roughness: 0.35, metalness: 0.9, emissive: '#000000' });
+    const cabeza = new THREE.Mesh(new THREE.SphereGeometry(0.024, 20, 14), this.rejilla); cabeza.scale.y = 1.25; cabeza.position.set(0, 0.155, -0.02); g.add(cabeza);
+    const anillo = new THREE.Mesh(new THREE.TorusGeometry(0.0245, 0.003, 6, 24), negro); anillo.rotation.x = Math.PI / 2; anillo.position.copy(cabeza.position); g.add(anillo);
+    this.rec = v.toques.añadir(new Superficie({ ancho: 0.07, alto: 0.03, px: 280, nombre: 'micro' }));
+    this.rec.malla.rotation.x = -Math.PI / 2; this.rec.malla.position.set(0, 0.0125, 0.017); g.add(this.rec.malla);
+    this.microG = g; this.microCasa = { pos: g.position.clone(), rot: g.rotation.clone() };
+    this.estadoVoz = null;
+    this.pintarRec();
+  }
+  pintarRec() {
+    this.rec.pintar((c, s) => {
+      const on = !!this.estadoVoz;
+      c.fillStyle = on ? '#ff3b5c' : '#1b1c22'; rect(c, 4, 4, s.W - 8, s.H - 8, 16); c.fill();
+      c.fillStyle = on ? '#ffffff' : '#ff3b5c'; c.beginPath(); c.arc(42, s.H / 2, 18, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#ffffff'; c.font = `800 44px ${SANS}`;
+      c.fillText(this.estadoVoz === 'cuenta' ? String(this.cuentaVoz) : this.estadoVoz === 'grabando' ? 'REC…' : 'REC', 76, s.H / 2 + 16);
+      s.boton(0, 0, s.W, s.H, () => this.grabarVoz());
+    });
+  }
+
+  async grabarVoz() {
+    const m = this.v.motor;
+    if (this.estadoVoz || !m.ctx) return;
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { this.v.decir('Este navegador no me deja usar el micro.'); return; }
+    this.parar();
+    this.estadoVoz = 'permiso'; this.pintarRec();
+    let buf = null, fallo = false;
+    try {
+      buf = await grabarMicro(m.ctx, 2, async () => {
+        // cuenta 3-2-1 al tempo, y a grabar
+        this.estadoVoz = 'cuenta';
+        for (let k = 3; k >= 1; k--) { this.cuentaVoz = k; this.pintarRec(); m.click(m.ahora + 0.01, k === 3); await new Promise(r => setTimeout(r, 500)); }
+        this.estadoVoz = 'grabando'; this.pintarRec(); this.v.repintar();
+      });
+    } catch (e) {
+      fallo = true;
+      this.v.decir(e?.name === 'NotAllowedError' ? 'Sin permiso para el micro: actívalo en el navegador y vuelve a probar.' : 'No he podido usar el micro.');
+    }
+    this.estadoVoz = null; this.pintarRec();
+    if (buf === null) { if (!fallo) this.v.decir('No se oyó nada. Acércate al micro y prueba otra vez.'); this.v.repintar(); return; }
+    this.usarMuestra(buf);
+  }
+  // también para las pruebas: cualquier AudioBuffer mono sirve
+  usarMuestra(buf) {
+    const m = this.v.motor, capa = this.capa;
+    guardarMuestra(buf); m.fijarMuestra(buf);
+    capa.instrumento = 'micro';
+    if (!notasCapa(capa)) capa.riff = Array.from({ length: 16 }, (_, i) => (i % 4 === 0 ? 0 : i === 14 ? 3 : -1));
+    m.instrumento('micro', m.ahora + 0.05, 220, 1.6, capa);
+    this.v.decir('Muestra grabada. Ya es un instrumento: «Tu voz». Afínala en la rejilla.');
+  }
   set visible(v) { this.teclado.malla.visible = this.cajaTeclado.visible = v; if (!v) this.parar(); }
+  pasoMicro(t) {
+    const on = this.estadoVoz === 'grabando' ? 0.5 + 0.5 * Math.sin(t * 14) : this.estadoVoz ? 0.25 : 0;
+    this.rejilla.emissive.setRGB(on, on * 0.1, on * 0.15);
+  }
 
   // tempo y acordes del estilo del DJ contratado (o techno si aún no hay)
   #ritmo() {
@@ -117,11 +185,11 @@ export class EstudioUI {
       s.boton(x, y, w, h, () => { accion(); this.v.tic(); this.v.repintar(); });
     };
     // instrumento y transporte
-    INSTRUMENTOS.forEach((ins, k) => chip(30 + k * 170, 118, 160, 56, ins.nombre, capa.instrumento === ins.id, () => { capa.instrumento = ins.id; this.tocar(0); }));
-    chip(560, 118, 170, 56, this.sonando && !this.grabando ? '■ Parar' : '▶ Escuchar', this.sonando && !this.grabando, () => (this.sonando ? this.parar() : this.escuchar()), '#7dffb0');
-    chip(740, 118, 170, 56, this.grabando ? '■ Parar' : '● Grabar', this.grabando, () => (this.grabando ? this.parar() : this.grabar()), '#ff3b5c');
-    chip(920, 118, 170, 56, 'Inspírame', false, () => { inspirar(capa); this.escuchar(); });
-    chip(1100, 118, 150, 56, 'Borrar', false, () => { capa.riff.fill(-1); capa.bajo.fill(0); });
+    INSTRUMENTOS.forEach((ins, k) => chip(30 + k * 128, 118, 120, 56, ins.nombre, capa.instrumento === ins.id, () => { capa.instrumento = ins.id; this.tocar(0); }));
+    chip(550, 118, 150, 56, this.sonando && !this.grabando ? '■ Parar' : '▶ Escuchar', this.sonando && !this.grabando, () => (this.sonando ? this.parar() : this.escuchar()), '#7dffb0');
+    chip(710, 118, 150, 56, this.grabando ? '■ Parar' : '● Grabar', this.grabando, () => (this.grabando ? this.parar() : this.grabar()), '#ff3b5c');
+    chip(870, 118, 170, 56, 'Inspírame', false, () => { inspirar(capa); this.escuchar(); });
+    chip(1050, 118, 130, 56, 'Borrar', false, () => { capa.riff.fill(-1); capa.bajo.fill(0); });
 
     // rejilla del riff
     const x0 = 100, cw = 68, y0 = 192, rh = 50;
@@ -146,7 +214,7 @@ export class EstudioUI {
       s.boton(x, yb, cw, rh, () => { capa.bajo[i] = (capa.bajo[i] + 1) % 3; this.v.tic(); this.v.repintar(); });
     }
     // ajustes de sonido
-    const ya = yb + rh + 20, aw = (W - 60 - 4 * 12) / 5;
+    const ya = yb + rh + 20, aw = (W - 60 - (AJUSTES.length - 1) * 12) / AJUSTES.length;
     AJUSTES.forEach((a, k) => {
       const x = 30 + k * (aw + 12);
       c.fillStyle = '#161821'; rect(c, x, ya, aw, 74, 10); c.fill();
@@ -161,6 +229,14 @@ export class EstudioUI {
     const est = this.grabando ? (this.sig < this.cuenta ? 'Cuenta… prepárate' : 'Grabando: toca el teclado de la mesa (o 1-6)')
       : n ? `Tu riff (${n} notas) sonará en los drops de esta noche, sobre los acordes de cada tema.`
         : 'Graba un riff tocando el teclado de la mesa, o pinta notas en la rejilla.';
-    c.fillText(est, 30, ya + 112);
+    const voz = capa.instrumento === 'micro';
+    const hayMuestra = !!this.v.motor.muestraDe?.(false);
+    const estVoz = this.estadoVoz ? (this.estadoVoz === 'permiso' ? 'Pidiendo el micro…' : this.estadoVoz === 'cuenta' ? `Prepárate… ${this.cuentaVoz}` : 'Grabando 2 s: canta, da una palmada, golpea algo…')
+      : !hayMuestra ? 'Graba un sonido con el micro de la mesa (botón REC) o aquí.' : 'La rejilla afina tu muestra sobre cada acorde.';
+    c.fillText(voz ? estVoz : est, 30, ya + 112);
+    if (voz) {
+      chip(870, ya + 84, 200, 48, this.estadoVoz ? '● …' : '● Grabar voz', !!this.estadoVoz, () => this.grabarVoz(), '#ff3b5c');
+      chip(1080, ya + 84, 170, 48, 'Al revés', capa.reves, () => { capa.reves = !capa.reves; if (!this.sonando) this.tocar(0); }, '#3bd1ff');
+    }
   }
 }
