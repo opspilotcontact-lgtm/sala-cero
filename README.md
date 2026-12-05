@@ -83,3 +83,12 @@ La víspera ya no contrata DJ: **el artista eres tú**. En el portátil, la pest
 En la noche, la sala calienta con temas de tu familia de estilo y **tu tema cierra** (en la noche 2 es el del techo). Una pantalla a la izquierda enseña **cómo lo hiciste**: la línea de tiempo con tu batería y cada capa en su color, la cabeza de reproducción y un cartel con lo que entra y lo que sale en cada parte. El tema se guarda en la partida y la víspera siguiente se puede mejorar o empezar otro.
 
 Economía: sin caché de DJ; el directo cuesta «Sonido en directo» (220 € / 320 €) y el tirón crece de la noche 1 a la 2. El cartel anuncia tu tema.
+
+## Menús, primera vez y final del corte
+
+- **Bienvenida** (solo la primera vez, `salacero.bienvenida`): 3 páginas, qué es el juego, la víspera y la noche.
+- **Menú** (botón Y del mando izquierdo · Esc o M en el PC): volumen de música y batería (`salacero.ajustes`), dificultad, «Cómo se juega» y acciones según el momento (repetir o terminar el tema, recalibrar, recolocar mesa o batería, salir a la portada). En plena noche **pausa**: suspende el AudioContext y con él la base, la guía y las luces. Con el menú abierto las baquetas solo tocan el menú.
+- **Fin del corte** (al amanecer de la noche 2, y al volver a entrar con el corte jugado): resumen de las dos noches con estrellas, caja final, tu tema sonando de fondo, «Escuchar» y **«Descargar WAV»**.
+- **Exportar WAV** (`js/exportar.js`): un motor gemelo sobre un `OfflineAudioContext` toca la base y tu batería tal como la escribiste, programado por tramos de 1 s (todo de golpe tarda minutos). Unos 35 s en el PC para un tema de 2 min; en la Quest más.
+
+Arreglo de rendimiento: cada nota de instrumento y de las voces duras con saturación se desconecta al acabar. Sin eso, Chrome seguía procesando su WaveShaper para siempre y el coste del drop crecía sin parar (también en vivo).

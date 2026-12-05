@@ -9,9 +9,10 @@ export class Motor {
   constructor() { this.ctx = null; this.muestras = {}; }
 
   // tiene que llamarse dentro de un gesto del usuario (clic o entrar en VR)
-  iniciar() {
+  // dado: un OfflineAudioContext para exportar (sin murmullo ni carga de muestras: se copian del motor en vivo)
+  iniciar(dado = null) {
     if (this.ctx) { this.ctx.resume(); return; }
-    const ctx = this.ctx = new AudioContext({ latencyHint: 'interactive' });
+    const ctx = this.ctx = dado || new AudioContext({ latencyHint: 'interactive' });
 
     this.comp = ctx.createDynamicsCompressor();
     this.comp.threshold.value = -12; this.comp.ratio.value = 3.5;
@@ -69,8 +70,16 @@ export class Motor {
     this.curvaDura = new Float32Array(1024);
     for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; this.curvaDura[i] = Math.tanh(7 * x) * 0.8 + 0.2 * Math.sign(x) * Math.min(1, Math.abs(x) * 3); }
 
+    if (dado) return;
     this.#murmullo();
     this.#cargarMuestras();
+  }
+
+  // volúmenes del menú (0..1): música = la base; batería = tus golpes
+  volumen(cual, v) {
+    if (!this.ctx) return;
+    if (cual === 'musica') this.baseVol.gain.setTargetAtTime(0.62 * v, this.ahora, 0.05);
+    else this.bateria.gain.setTargetAtTime(v, this.ahora, 0.05);
   }
 
   // murmullo del público: tres bandas de ruido con «voces» que suben y bajan, tras una puerta (filtro)
@@ -317,6 +326,8 @@ export class Motor {
     g.connect(this.baseVol); g.connect(this.envioBase);
   }
   // ---------- estilos duros ----------
+  // desconecta la salida de una voz cuando acaba su fuente (ver «soltar» en instrumento)
+  #soltar(fuente, g) { fuente.onended = () => g.disconnect(); }
   #saturar(dura = true) { const ws = this.ctx.createWaveShaper(); ws.curve = dura ? this.curvaDura : this.curva; ws.oversample = '2x'; return ws; }
 
   // línea acid tipo 303: sierra con filtro resonante que «chilla», acentos y ligados
@@ -332,7 +343,7 @@ export class Motor {
     lp.frequency.setValueAtTime(alto, t); lp.frequency.exponentialRampToValueAtTime(Math.max(120, corte * 0.35), t + dur * (0.6 + 0.6 * acento));
     const pre = ctx.createGain(); pre.gain.value = 1.6;
     o.connect(lp).connect(pre).connect(this.#saturar(false)).connect(g);
-    g.connect(this.baseVol); g.connect(this.eco);
+    g.connect(this.baseVol); g.connect(this.eco); this.#soltar(o, g);
   }
 
   // retumbe industrial: bajo saturado a fondo con cola de sala oscura
@@ -342,7 +353,7 @@ export class Motor {
     const lp = this.#filtro('lowpass', corte * 2, 1.5);
     lp.frequency.setValueAtTime(corte * 2, t); lp.frequency.exponentialRampToValueAtTime(Math.max(60, corte * 0.4), t + dur);
     this.#osc('sine', f, t, dur).connect(pre);
-    const s2 = this.#osc('sawtooth', f * 1.005, t, dur); const gs = ctx.createGain(); gs.gain.value = 0.5; s2.connect(gs).connect(pre);
+    const s2 = this.#osc('sawtooth', f * 1.005, t, dur); const gs = ctx.createGain(); gs.gain.value = 0.5; s2.connect(gs).connect(pre); this.#soltar(s2, g);
     pre.connect(this.#saturar()).connect(lp).connect(g);
     g.connect(this.baseVol);
     const cola = ctx.createGain(); cola.gain.value = 0.35; g.connect(this.#filtro('lowpass', 260, 0.7)).connect(cola).connect(this.envioBase);
@@ -360,7 +371,7 @@ export class Motor {
   estallido(t, dur = 0.3) {
     const g = this.ctx.createGain(); this.#env(g, t, 0.09, 0.002, dur);
     const pre = this.ctx.createGain(); pre.gain.value = 3;
-    this.#ruido(t, dur).connect(pre).connect(this.#saturar()).connect(this.#filtro('lowpass', 5000, 0.7)).connect(g);
+    const r = this.#ruido(t, dur); r.connect(pre).connect(this.#saturar()).connect(this.#filtro('lowpass', 5000, 0.7)).connect(g); this.#soltar(r, g);
     g.connect(this.baseVol); g.connect(this.envioBase);
   }
 
@@ -374,7 +385,7 @@ export class Motor {
       const o = this.#osc('sawtooth', f * 1.5, t, dur); o.detune.value = d;
       o.frequency.exponentialRampToValueAtTime(f, t + 0.14);
       o.frequency.setValueAtTime(f, t + dur * 0.6); o.frequency.exponentialRampToValueAtTime(f * 0.94, t + dur);
-      o.connect(lp);
+      o.connect(lp); if (!d) this.#soltar(o, g);
     }
     const pre = ctx.createGain(); pre.gain.value = 1.4;
     lp.connect(pre).connect(this.#saturar()).connect(g);
@@ -386,7 +397,7 @@ export class Motor {
     const ctx = this.ctx, g = ctx.createGain(); this.#env(g, t, 0.07, 0.002, 0.2);
     const lp = this.#filtro('lowpass', corte, 4);
     lp.frequency.setValueAtTime(corte, t); lp.frequency.exponentialRampToValueAtTime(300, t + 0.2);
-    for (const f of acorde) { const o = this.#osc('square', f / 2, t, 0.25); o.detune.value = 8; o.connect(lp); }
+    for (const f of acorde) { const o = this.#osc('square', f / 2, t, 0.25); o.detune.value = 8; o.connect(lp); this.#soltar(o, g); }
     const pre = ctx.createGain(); pre.gain.value = 2;
     lp.connect(pre).connect(this.#saturar()).connect(g);
     g.connect(this.baseVol); g.connect(this.envioBase);
@@ -404,6 +415,9 @@ export class Motor {
     const eco = ctx.createGain(); eco.gain.value = [0, 0.35, 0.8][p.eco ?? 1]; salida.connect(eco).connect(this.eco);
     const sala = ctx.createGain(); sala.gain.value = [0.05, 0.35, 1][p.sala ?? 1]; salida.connect(sala).connect(this.envioBase);
     if (tipo === 'micro' && !this.muestraDe(p.reves)) tipo = 'synth';      // sin muestra grabada: synth
+    // al acabar la nota se desconecta su cadena: la saturación (WaveShaper con sobremuestreo) tiene «cola»
+    // y, si no, Chrome la sigue procesando para siempre; en un drop se acumulan cientos y la CPU sube sin parar
+    const soltar = fuente => { fuente.onended = () => { salida.disconnect(); g.disconnect(); }; };
     if (tipo === 'micro') {
       // tu muestra: afinada por velocidad (la raíz del acorde en octava media = como la grabaste)
       const buf = this.muestraDe(p.reves), src = ctx.createBufferSource(); src.buffer = buf;
@@ -414,7 +428,7 @@ export class Motor {
       const lp = this.#filtro('lowpass', [1600, 5000, 14000][brillo], 0.8);
       let nodo = src.connect(lp);
       if (dist) { const pre = ctx.createGain(); pre.gain.value = 1 + dist * 2.5; nodo = nodo.connect(pre).connect(this.#saturar(dist === 2)); }
-      nodo.connect(g); src.start(t); src.stop(t + largo + 0.02);
+      nodo.connect(g); src.start(t); src.stop(t + largo + 0.02); soltar(src);
     } else if (tipo === 'guitarra') {
       // power chord: raíz, quinta y octava; púa + saturación + pantalla de amplificador
       const pico = [0.09, 0.07, 0.055][dist];
@@ -422,7 +436,7 @@ export class Motor {
       g.gain.exponentialRampToValueAtTime(pico * 0.5, t + 0.12); g.gain.setValueAtTime(pico * 0.5, t + dur * 0.85);
       g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.08);
       const pre = ctx.createGain(); pre.gain.value = [0.8, 2.5, 6][dist];
-      for (const [k, d] of [[1, -6], [1.5, 5], [2, 0]]) { const o = this.#osc('sawtooth', f * k, t, dur + 0.1); o.detune.value = d; o.connect(pre); }
+      for (const [k, d] of [[1, -6], [1.5, 5], [2, 0]]) { const o = this.#osc('sawtooth', f * k, t, dur + 0.1); o.detune.value = d; o.connect(pre); if (k === 2) soltar(o); }
       const caja = this.#filtro('lowpass', [1800, 3200, 5500][brillo], 1.1);
       const medio = this.#filtro('peaking', 900, 1); medio.gain.value = 4;
       pre.connect(dist ? this.#saturar(dist === 2) : this.#filtro('highpass', 80)).connect(medio).connect(caja).connect(g);
@@ -434,7 +448,8 @@ export class Motor {
       const mezcla = ctx.createGain(); mezcla.gain.value = 1;
       for (const [k, a, caida] of [[1, 1, 2], [2, 0.35 + 0.2 * brillo, 0.6], [3, 0.08 + 0.12 * brillo, 0.3], [7, 0.04 * brillo, 0.08]]) {
         const ga = ctx.createGain(); this.#env(ga, t, a, 0.002, caida);
-        this.#osc('sine', f * k, t, Math.max(0.6, dur * 1.6)).connect(ga).connect(mezcla);
+        const o = this.#osc('sine', f * k, t, Math.max(0.6, dur * 1.6)); o.connect(ga).connect(mezcla);
+        if (k === 1) soltar(o);
       }
       if (dist) { const pre = ctx.createGain(); pre.gain.value = 1 + dist * 1.5; mezcla.connect(pre).connect(this.#saturar(dist === 2)).connect(g); }
       else mezcla.connect(g);
@@ -447,7 +462,7 @@ export class Motor {
       const alto = [1400, 3200, 7000][brillo];
       lp.frequency.setValueAtTime(alto, t); lp.frequency.exponentialRampToValueAtTime(Math.max(200, alto * 0.18), t + dur + 0.1);
       for (const d of [-9, 9]) { const o = this.#osc('sawtooth', f, t, dur + 0.15); o.detune.value = d; o.connect(lp); }
-      const sub = ctx.createGain(); sub.gain.value = 0.4; this.#osc('square', f / 2, t, dur + 0.15).connect(sub).connect(lp);
+      const sub = ctx.createGain(); sub.gain.value = 0.4; const os = this.#osc('square', f / 2, t, dur + 0.15); os.connect(sub).connect(lp); soltar(os);
       if (dist) { const pre = ctx.createGain(); pre.gain.value = 1 + dist * 2; lp.connect(pre).connect(this.#saturar(dist === 2)).connect(g); }
       else lp.connect(g);
     }

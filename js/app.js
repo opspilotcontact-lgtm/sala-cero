@@ -1,4 +1,4 @@
-// Sala Cero · F2: víspera en realidad mixta + noche en la sala + caja al amanecer.
+// Sala Cero · v0: víspera en realidad mixta (creas tu tema) + noche en la sala + caja al amanecer.
 // Flujo: vispera → transicion → (calibrar) → listo ⇄ tocando → entreTemas → … → finNoche → amanecer → vispera
 // La sesión es de realidad mixta (passthrough) si las gafas la ofrecen: la víspera se ve sobre tu mesa real
 // y la noche tapa la habitación con la sala (fondo opaco). Sin realidad mixta, la víspera va en un cuarto virtual.
@@ -15,6 +15,7 @@ import { Vispera } from './vispera.js';
 import { Climax } from './climax.js';
 import { temaPropio } from './sesion.js';
 import { Revelado } from './revelado.js';
+import { Menu } from './menu.js';
 import { LuzMR } from './luzmr.js';
 import { FxSala } from './fx.js';
 import { nuevaPartida, abrirPuertas, cerrarNoche, aplicarCierre } from './economia.js';
@@ -47,6 +48,29 @@ const sala = new Sala(mundo);
 const climax = new Climax(sala.g);
 const fx = new FxSala(sala.g);
 const revelado = new Revelado(sala.g);
+// menú de pausa: qué se puede hacer depende del momento
+const menu = new Menu(scene, camera, motor, {
+  pausable: () => ['tocando', 'calibrar'].includes(J.estado),
+  dificultad: id => { J.dificultad = id; guardarDificultad(id); pintarOpciones(); },
+  dificultadActual: () => J.dificultad,
+  disponibles: () => {
+    const l = [];
+    if (J.estado === 'tocando' && !J.demo) {
+      l.push(['repetir', 'Repetir el tema', () => { menu.cerrar(); base.detener(); empezarTema(); }]);
+      l.push(['terminar', 'Terminar el tema', () => { menu.cerrar(); terminarTema(); }]);
+    }
+    if (mundo.visible && ['listo', 'entreTemas'].includes(J.estado)) l.push(['recal', 'Recalibrar', () => { menu.cerrar(); empezarCalibracion(); }]);
+    if (renderer.xr.isPresenting) l.push(['colocar', escritorio.visible ? 'Recolocar la mesa' : 'Recolocar la batería', () => { menu.cerrar(); if (escritorio.visible) colocarEscritorio(); else colocarKit(); }]);
+    l.push(['salir', 'Salir a la portada', () => salirAPortada()]);
+    return l;
+  },
+});
+async function salirAPortada() {
+  // la partida se guarda al amanecer; lo de esta víspera o esta noche se pierde (como en un corte de luz)
+  menu.cerrar();
+  try { await renderer.xr.getSession()?.end(); } catch { /* sin sesión */ }
+  location.reload();
+}
 const bateria = new Bateria(mundo, motor, alGolpe);
 const guia = new Guia(bateria);
 bateria.variante = (pieza, t) => J.estado === 'tocando' ? guia.variante(pieza, t) : pieza;
@@ -105,7 +129,10 @@ function verSala() {
 function empezarVispera() {
   J.estado = 'vispera';
   vispera.empezar(J.partida);
+  if (J.partida.noche > 2) vispera.finDelCorte();       // corte terminado: la pantalla final (tu tema, WAV, volver a empezar)
   verVispera();
+  // la primera vez: bienvenida con lo básico (qué es, la víspera, la noche)
+  if (menu.primeraVez && !J.demo) setTimeout(() => menu.abrir('bienvenida'), 600);
 }
 function abrirLaNoche(decisiones, programa) {
   J.decisiones = JSON.parse(JSON.stringify(decisiones));
@@ -255,7 +282,7 @@ const mandos = [0, 1].map(i => {
 });
 
 async function entrarXR(modo) {
-  motor.iniciar();
+  motor.iniciar(); menu.aplicarVolumen();
   try {
     const opciones = modo === 'ar'
       ? { requiredFeatures: ['local-floor'], optionalFeatures: ['plane-detection'] }
@@ -301,7 +328,7 @@ function tocarSolo() {
   }
 }
 btnPC.addEventListener('click', () => {
-  motor.iniciar(); $('portada').hidden = true; $('teclas').hidden = false;
+  motor.iniciar(); menu.aplicarVolumen(); $('portada').hidden = true; $('teclas').hidden = false;
   if (DEMO) { J.modo = 'pc'; empezarDemo(); return; }
   J.modo = 'pc';
   escritorio.position.set(0, 0.74, 0);
@@ -313,7 +340,8 @@ const teclaRecal = () => renderer.xr.isPresenting ? 'B' : 'C';
 function pintarOpciones() {
   for (const b of document.querySelectorAll('#opciones .dif')) b.setAttribute('aria-pressed', String(b.dataset.dif === J.dificultad));
   const p = J.partida;
-  $('txtPartida').textContent = p.noche > 1 || p.historial?.length ? `Partida guardada: víspera de la noche ${Math.min(p.noche, 2)} · caja ${Math.round(p.caja)} €` : 'Partida nueva';
+  $('txtPartida').textContent = p.noche > 2 ? `Corte terminado · caja ${Math.round(p.caja)} € · tu tema «${p.tema?.titulo ?? '—'}»`
+    : p.noche > 1 || p.historial?.length ? `Partida guardada: víspera de la noche ${p.noche} · caja ${Math.round(p.caja)} €` : 'Partida nueva';
   $('btnReset').hidden = !(p.noche > 1 || p.historial?.length);
   $('btnReset').textContent = 'Empezar de cero'; $('btnReset').dataset.seguro = '';
 }
@@ -372,15 +400,18 @@ function buscarMesaEn(frame) {
   }
 }
 
-// botones A/X (4) recolocar · B/Y (5) recalibrar
+// botones A/X (4) recolocar · B (5, derecho) recalibrar · Y (5, izquierdo) menú
 function leerBotones() {
   for (const c of mandos) {
     const gp = c.userData.fuente?.gamepad; if (!gp) continue;
     const prev = c.userData.botones;
     gp.buttons.forEach((b, i) => {
       if (b.pressed && !prev[i]) {
-        if (i === 4) { if (escritorio.visible) colocarEscritorio(); else colocarKit(); }
-        if (i === 5 && ['listo', 'entreTemas', 'calibrar'].includes(J.estado)) empezarCalibracion();
+        const izq = c.userData.fuente?.handedness === 'left';
+        if (i === 5 && izq) { menu.alternar(); }
+        else if (menu.abierto) { /* con el menú abierto, el resto de botones no hacen nada */ }
+        else if (i === 4) { if (escritorio.visible) colocarEscritorio(); else colocarKit(); }
+        else if (i === 5 && ['listo', 'entreTemas', 'calibrar'].includes(J.estado)) empezarCalibracion();
       }
       prev[i] = b.pressed;
     });
@@ -390,17 +421,19 @@ function leerBotones() {
 // ---------- escritorio (PC) ----------
 addEventListener('keydown', e => {
   if (e.repeat) return;
+  if ((e.code === 'Escape' || e.code === 'KeyM') && motor.ctx) { e.preventDefault(); menu.alternar(); return; }
+  if (menu.abierto) return;
   if (escritorio.visible && vispera.tecla(e.code)) { e.preventDefault(); return; }
   const pieza = TECLAS[e.code];
   if (pieza && mundo.visible) { e.preventDefault(); if (motor.ctx) bateria.golpear(pieza, 0.85); return; }
   if (e.code === 'KeyC' && motor.ctx && ['listo', 'entreTemas'].includes(J.estado)) empezarCalibracion();
-  if (e.code === 'Escape' && J.estado === 'tocando') terminarTema();
 });
 const ray = new THREE.Raycaster(), puntero = new THREE.Vector2();
 $('lienzo').addEventListener('pointerdown', e => {
   if (!motor.ctx || renderer.xr.isPresenting) return;
   puntero.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   ray.setFromCamera(puntero, camera);
+  if (menu.abierto) { menu.clic(ray); return; }
   if (escritorio.visible) { vispera.clic(ray); return; }
   const h = ray.intersectObjects(bateria.objetivosRaton(), false)[0];
   if (h) bateria.golpear(h.object.userData.pieza, 0.85);
@@ -431,13 +464,16 @@ function paso(dt, frame) {
   if (renderer.xr.isPresenting) leerBotones();
   base.programar();
 
-  if (escritorio.visible) vispera.paso(dt, puntas());
+  // con el menú abierto, las baquetas solo tocan el menú
+  const pts = puntas();
+  menu.paso(dt, pts);
+  if (escritorio.visible) vispera.paso(dt, menu.abierto ? [] : pts);
   if (J.estado === 'llamada' && vispera.fiesta && vispera.fiesta.t > 2.4) entrarEnLaSala();
   // receptores de luz: solo con el escritorio; los planos reales solo en realidad mixta
   luzMR.g.visible = escritorio.visible;
   if (J.modo === 'ar' && frame) luzMR.actualizarPlanos(frame, renderer.xr.getReferenceSpace());
   else luzMR.suelo.visible = false;
-  if (mundo.visible) bateria.paso(dt);
+  if (mundo.visible && !menu.abierto) bateria.paso(dt);
 
   // transición habitación → sala
   if (J.trans) {
@@ -587,7 +623,7 @@ function espejoHTML(t) {
 }
 
 // ganchos para pruebas desde la consola
-window.__sala = { fx, revelado, J, motor, guia, bateria, base, luces, vispera, sala, climax, camera, empezarTema, empezarCalibracion, guardarDesfase, terminarTema, amanecer, abrirLaNoche };
+window.__sala = { menu, fx, revelado, J, motor, guia, bateria, base, luces, vispera, sala, climax, camera, empezarTema, empezarCalibracion, guardarDesfase, terminarTema, amanecer, abrirLaNoche };
 
 // pistas del primer tema: qué entra en cada momento
 function pistaTutorial() {

@@ -7,7 +7,8 @@ import { dibujarCartel, lienzoCartel, PROPORCION } from './carteles.js';
 import { eventoDe, opcionDe } from './economia.js';
 import { EstudioUI } from './estudio_ui.js';
 import { SesionUI } from './sesion_ui.js';
-import { nuevoTema } from './sesion.js';
+import { nuevoTema, temaPropio } from './sesion.js';
+import { descargarTema } from './exportar.js';
 import { aditivoMR } from './luzmr.js';
 import { CARTELES, ENTRADAS, COPAS, PROMOS, EXTRAS, EFECTOS, nuevasDecisiones, djDe, cartelDe,
   gastosPrevistos, euros, aciertoLuces } from './economia.js';
@@ -139,7 +140,7 @@ export class Vispera {
 
   // ---------- estado ----------
   empezar(partida) {
-    this.partida = partida;
+    this.partida = partida; this.sesion?.parar();
     if (this.recuerdo) { this.recuerdo.removeFromParent(); this.recuerdo = null; this.hojasImpresas = this.hojasImpresas.filter(h => h.parent); }
     this.d = nuevasDecisiones(partida);
     this.pestana = 'tema';
@@ -216,18 +217,9 @@ export class Vispera {
       x += w + 14;
     }
     c.fillStyle = '#9aa1b2'; c.font = `500 28px ${SANS}`; c.textAlign = 'right';
-    c.fillText(`Noche ${this.partida.noche} · Sala Cero`, W - 30, 51); c.textAlign = 'left';
+    c.fillText(this.partida.noche > 2 ? 'Fin del corte · Sala Cero' : `Noche ${this.partida.noche} · Sala Cero`, W - 30, 51); c.textAlign = 'left';
     c.fillStyle = '#1c1e28'; c.fillRect(0, 96, W, 2);
-    if (this.cierre) {
-      const k = this.cierre;
-      c.textAlign = 'center'; c.fillStyle = '#eef0f5'; c.font = `700 52px ${SANS}`;
-      c.fillText('Buenos días', W / 2, 250);
-      c.font = `500 36px ${SANS}`; c.fillStyle = '#9aa1b2';
-      c.fillText(`Anoche: ${k.asistencia} personas · ${euros(k.beneficio)} de ${k.beneficio >= 0 ? 'beneficio' : 'pérdida'}`, W / 2, 330);
-      c.fillText('El ticket de caja está en la impresora.', W / 2, 390);
-      c.fillText('Cuando quieras, sigue desde el teléfono.', W / 2, 450);
-      c.textAlign = 'left'; return;
-    }
+    if (this.cierre) { this.#pantallaAmanecer(c, s); return; }
     if (this.pestana === 'tema') this.sesion.pintar(c, s);
     else if (this.pestana === 'cartel') this.#pantallaCartel(c, s);
     else this.#pantallaLuces(c, s);
@@ -586,11 +578,72 @@ export class Vispera {
   }
 
   // tras la noche: Tito comenta y la impresora saca el ticket de caja
+  // ---------- amanecer: «Buenos días» o, tras la noche 2, el final del corte ----------
+  #pantallaAmanecer(c, s) {
+    const W = s.W, k = this.cierre, p = this.partida, final = p.noche > 2, t = p.tema;
+    const centro = (txt, y, font, color) => { c.font = font; c.fillStyle = color; c.textAlign = 'center'; c.fillText(txt, W / 2, y); c.textAlign = 'left'; };
+    const boton = (x, y, w, h, txt, on, accion, color) => {
+      c.fillStyle = on ? color : '#232633'; rect(c, x, y, w, h, 12); c.fill();
+      c.fillStyle = on ? '#0d0e14' : '#eef0f5'; c.font = `700 28px ${SANS}`; c.textAlign = 'center'; c.fillText(txt, x + w / 2, y + h / 2 + 10); c.textAlign = 'left';
+      s.boton(x, y, w, h, () => { this.#tic(); accion(); this.repintar(); });
+    };
+    let y;
+    if (!final) {
+      centro('Buenos días', 200, `700 52px ${SANS}`, '#eef0f5');
+      centro(`Anoche: ${k.asistencia} personas · ${euros(k.beneficio)} de ${k.beneficio >= 0 ? 'beneficio' : 'pérdida'}`, 270, `500 34px ${SANS}`, '#9aa1b2');
+      if (k.temas?.length) centro(k.temas.map(x => `«${x.titulo}» ${'★'.repeat(x.estrellas)}${'☆'.repeat(3 - x.estrellas)}`).join('   '), 325, `600 30px ${SANS}`, '#ffd23b');
+      centro('El ticket está en la impresora. Cuando quieras, sigue desde el teléfono.', 380, `500 28px ${SANS}`, '#9aa1b2');
+      y = 440;
+    } else {
+      centro('Fin del corte · Sala Cero v0', 165, `800 46px ${SANS}`, '#eef0f5');
+      const h = p.historial || [];
+      h.slice(-2).forEach((n, i) => {
+        const estrellas = (n.temas || []).map(x => '★'.repeat(x.estrellas) + '☆'.repeat(3 - x.estrellas)).join(' ');
+        centro(`Noche ${n.noche}: ${n.asistencia} personas · ${euros(n.beneficio)} · ${estrellas}`, 225 + i * 44, `500 30px ${SANS}`, '#cfd3dc');
+      });
+      centro(`Caja final ${euros(p.caja)} (empezaste con 1.500 €)`, 330, `700 32px ${SANS}`, p.caja >= 1500 ? '#7dffb0' : '#ff8a8a');
+      const techo = this.climaxFinal ? (this.climaxFinal.entera ? 'Se llevó el techo entero.' : 'Abrió un agujero en el techo.') : '';
+      centro(`Tu tema: «${t.titulo}» · ${t.bpm} BPM. ${techo}`, 378, `500 28px ${SANS}`, '#9aa1b2');
+      y = 410;
+    }
+    // tu tema: escucharlo y llevártelo
+    const sonando = this.sesion.sonando;
+    boton(W / 2 - 430, y, 410, 70, sonando ? '■ Parar' : `▶ Escuchar «${t.titulo}»`, sonando, () => (sonando ? this.sesion.parar() : this.sesion.escuchar()), '#7dffb0');
+    const ex = this.exportando;
+    boton(W / 2 + 20, y, 410, 70, ex === 'trabajando' ? `Preparando… ${this.progreso || 0} %` : '⬇ Descargar WAV', ex === 'trabajando', () => this.#exportar(), '#3bd1ff');
+    if (typeof ex === 'string' && ex !== 'trabajando') centro(ex, y + 110, `500 24px ${SANS}`, '#9aa1b2');
+    if (final) {
+      centro('Gracias por jugar el corte. La noche 3 (la nave) llegará en la siguiente versión.', y + 160, `500 26px ${SANS}`, '#9aa1b2');
+      centro('Desde el teléfono puedes empezar otra partida: tu tema se queda.', y + 200, `500 26px ${SANS}`, '#9aa1b2');
+    }
+  }
+  // al volver a entrar con el corte ya jugado: directamente la pantalla final
+  finDelCorte() {
+    this.cierre = this.partida.historial?.at(-1) || { asistencia: 0, beneficio: 0 };
+    this.climaxFinal = null; this.exportando = null;
+    this.repintar();
+  }
+  async #exportar() {
+    if (this.exportando === 'trabajando') return;
+    this.exportando = 'trabajando'; this.progreso = 0; this.repintar();
+    try {
+      let ultimo = 0;
+      const bytes = await descargarTema(temaPropio(this.partida.tema), this.motor, f => {
+        const pc = Math.floor(f * 100); if (pc >= ultimo + 5) { ultimo = pc; this.progreso = pc; this.repintar(); }
+      });
+      this.exportando = `Descargado: ${(bytes / 1048576).toFixed(1)} MB en tu carpeta de descargas.`;
+    } catch (e) { console.error(e); this.exportando = 'No se pudo exportar el tema.'; }
+    this.repintar();
+  }
+
   // conecta los receptores de luz (paredes y mesa del cuarto virtual)
   conectarLuz(luz) { this.luz = luz; luz.receptorDe(this.paredes, 0.996); luz.receptorDe(this.mesa, 1.006); }
 
   amanecer(partida, cierre, climax = null) {
-    this.partida = partida; this.cierre = cierre; this.tAmanecer = 0; this.fiesta = null;
+    this.partida = partida; this.cierre = cierre; this.tAmanecer = 0; this.fiesta = null; this.exportando = null;
+    this.climaxFinal = climax;
+    // al final del corte, tu tema suena de fondo cuando el ticket ya ha salido
+    if (partida.noche > 2) setTimeout(() => { if (this.cierre === cierre && !this.sesion.sonando) { this.sesion.escuchar(); this.repintar(); } }, 3500);
     if (climax) this.#recuerdo(climax);
     for (const h of this.hojasImpresas) if (!h.userData.colgado) h.removeFromParent();
     this.hojasImpresas = this.hojasImpresas.filter(h => h.userData.colgado);

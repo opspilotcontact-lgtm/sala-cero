@@ -16,6 +16,8 @@
   #portada div { max-width: 520px; padding: 32px; }
   h1 { font-size: 56px; letter-spacing: -.02em; margin: 0 0 6px; }
   p { color: var(--suave); line-height: 1.5; margin: 0 0 22px; }
+  p b { color: var(--tinta); }
+  p.nota { font-size: 14px; margin-top: -12px; }
   button { font: inherit; font-weight: 600; color: #0b0b10; background: var(--tinta); border: 0; padding: 12px 18px; margin-right: 8px; cursor: pointer; }
   button.sec { background: transparent; color: var(--tinta); border: 1px solid var(--linea); }
   button:disabled { opacity: .35; cursor: default; }
@@ -32,11 +34,12 @@
 </head>
 <body>
 <canvas id="lienzo"></canvas>
-<div id="estado">Sala Cero · F0</div>
+<div id="estado">Sala Cero · v0</div>
 <section id="portada">
   <div>
     <h1>Sala Cero</h1>
-    <p>La víspera preparas la fiesta sobre tu mesa real: DJ, cartel, luces y precios, tocando el portátil y la hoja con la punta de la baqueta. Esa noche tocas la batería en la sala: los mandos son las baquetas y el gatillo es el bombo. Al amanecer, la impresora te saca la caja.</p>
+    <p>Eres batería. La víspera, sobre tu mesa real, <b>creas tu tema</b>: estilo, partes, la batería que vas a tocar, la base, tu melodía y el estribillo (con guitarra, piano, synth o tu voz). Luego cartel, precios y luces. Esa noche tocas en la sala y tu tema cierra la fiesta. Al amanecer, la impresora te saca la caja.</p>
+    <p class="nota">Las baquetas son los mandos y el gatillo es el bombo. Menú: botón Y (o Esc en el PC). Corte de prueba: 2 noches, unos 30 minutos.</p>
     <div id="opciones">
       <span>Dificultad</span>
       <button class="sec dif" data-dif="facil">Fácil</button>
@@ -49,7 +52,7 @@
     <button id="btnPC" class="sec">Probar en el PC</button>
   </div>
 </section>
-<div id="teclas" hidden>Víspera: <b>clic</b> en el portátil, la hoja y el teléfono · Noche: <b>Espacio</b> bombo · <b>F</b> caja · <b>D</b> charles · <b>J</b> tom 1 · <b>K</b> tom 2 · <b>E</b> crash · <b>I</b> ride · <b>C</b> recalibrar · <b>Esc</b> parar · o clic en los pads</div>
+<div id="teclas" hidden>Víspera: <b>clic</b> en el portátil, la hoja y el teléfono · Noche: <b>Espacio</b> bombo · <b>F</b> caja · <b>D</b> charles · <b>J</b> tom 1 · <b>K</b> tom 2 · <b>E</b> crash · <b>I</b> ride · <b>C</b> recalibrar · <b>Esc</b> menú · o clic en los pads</div>
 <div id="aviso" hidden></div>
 <script type="module">if (new URLSearchParams(location.search).has('emular')) await import('./js/emulador.js').catch(e => console.error('Emulador WebXR no disponible', e)); await import('./js/app.js');</script>
 </body>
