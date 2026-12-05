@@ -5,21 +5,12 @@ import * as THREE from 'three';
 
 export const PISO_SALA = -0.6;       // la pista está más baja que el escenario (el escenario es tu suelo real)
 
-const PALETAS = {
-  intro:  ['#2b4cff', '#7a2bff'],
-  subida: ['#7a2bff', '#ff2b9a'],
-  drop:   ['#ff2b5c', '#ffb02b'],
-  break:  ['#2bd9ff', '#2b4cff'],
-  drop2:  ['#ff2bd6', '#2bfff0'],
-  final:  ['#ffb02b', '#ff2b5c'],
-  calma:  ['#1d2a6b', '#3a1d6b'],
-};
 
 export class Sala {
   constructor(padre) {
     this.g = new THREE.Group(); padre.add(this.g);
-    this.colA = new THREE.Color(PALETAS.calma[0]); this.colB = new THREE.Color(PALETAS.calma[1]);
-    this.#caja(); this.#pantalla(); this.#focos(); this.#publico(); this.#cabina(); this.#estrobo();
+    this.colA = new THREE.Color('#1d2a6b'); this.colB = new THREE.Color('#3a1d6b');
+    this.#caja(); this.#pantalla(); this.#focos(); this.#laseres(); this.#publico(); this.#cabina(); this.#estrobo();
   }
 
   #caja() {
@@ -27,7 +18,8 @@ export class Sala {
     const oscuro = new THREE.MeshStandardMaterial({ color: '#0b0b10', roughness: 0.95 });
     const paredes = new THREE.Mesh(new THREE.BoxGeometry(18, 8, 26), new THREE.MeshStandardMaterial({ color: '#0a0a0f', roughness: 1, side: THREE.BackSide }));
     paredes.position.set(0, PISO_SALA + 4, -9); g.add(paredes);
-    const pista = new THREE.Mesh(new THREE.PlaneGeometry(18, 26), new THREE.MeshStandardMaterial({ color: '#101016', roughness: 0.35, metalness: 0.3 }));
+    this.matPista = new THREE.MeshStandardMaterial({ color: '#101016', roughness: 0.35, metalness: 0.3, emissive: new THREE.Color('#000000') });
+    const pista = new THREE.Mesh(new THREE.PlaneGeometry(18, 26), this.matPista);
     pista.rotation.x = -Math.PI / 2; pista.position.set(0, PISO_SALA + 0.001, -9); g.add(pista);
     const escenario = new THREE.Mesh(new THREE.BoxGeometry(7, -PISO_SALA, 4.2), oscuro);
     escenario.position.set(0, PISO_SALA / 2, 0.6); g.add(escenario);
@@ -46,14 +38,14 @@ export class Sala {
 
   #pantalla() {
     this.uLed = {
-      uT: { value: 0 }, uPulso: { value: 0 }, uEnergia: { value: 0.3 }, uStrobe: { value: 0 },
+      uT: { value: 0 }, uPulso: { value: 0 }, uEnergia: { value: 0.3 }, uStrobe: { value: 0 }, uBrillo: { value: 1 },
       uColA: { value: this.colA }, uColB: { value: this.colB },
     };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uLed, toneMapped: false,
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
       fragmentShader: `
-        uniform float uT, uPulso, uEnergia, uStrobe; uniform vec3 uColA, uColB; varying vec2 vUv;
+        uniform float uT, uPulso, uEnergia, uStrobe, uBrillo; uniform vec3 uColA, uColB; varying vec2 vUv;
         void main(){
           vec2 uv = vUv;
           float id = floor(uv.x * 36.0);
@@ -62,7 +54,7 @@ export class Sala {
           vec2 c = uv - 0.5; c.x *= 2.4;
           float onda = pow(0.5 + 0.5 * sin(length(c) * 28.0 - uT * 7.0), 6.0) * uPulso;
           vec3 col = mix(uColA, uColB, uv.x) * (barra * 1.1 + onda * 0.5 + 0.03);
-          col = mix(col, vec3(1.0), uStrobe);
+          col = mix(col * uBrillo, vec3(1.0), uStrobe);
           gl_FragColor = vec4(col, 1.0);
         }`,
     });
@@ -93,6 +85,18 @@ export class Sala {
     };
     for (let i = 0; i < 6; i++) crear(-3.2 + i * 1.28, 3.25, -1.8, false, i * 0.9);
     for (let i = 0; i < 4; i++) crear(-5 + i * 3.33, PISO_SALA + 6.6, -16, true, i * 1.3);
+  }
+
+  #laseres() {
+    // abanico de láseres desde lo alto de la pantalla hacia el público y el escenario
+    const geo = new THREE.CylinderGeometry(0.018, 0.018, 26, 4, 1, true); geo.translate(0, 13, 0); geo.rotateX(Math.PI / 2);
+    this.laser = new THREE.Group(); this.laser.position.set(0, PISO_SALA + 6.2, -21); this.g.add(this.laser);
+    this.rayos = [];
+    for (let i = 0; i < 14; i++) {
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: '#00ff88', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }));
+      this.laser.add(m); this.rayos.push(m);
+    }
+    this.laser.visible = false;
   }
 
   #publico() {
@@ -127,22 +131,21 @@ export class Sala {
     this.flash.renderOrder = 20; this.flash.visible = false; this.g.add(this.flash);
   }
 
-  // info: { t, fase (0..1 dentro del tiempo), seccion, energia 0..1, estrobo 0..1, golpe 0..1, activo }
+  // info: { t, fase (0..1 dentro del tiempo), energia 0..1, activo, luz (mesa de luces), golpe 0..1, flash 0..1 }
   paso(info, dt) {
-    const { t, fase, energia } = info;
-    const pal = PALETAS[info.activo ? info.seccion : 'calma'] || PALETAS.calma;
-    this.colA.lerp(new THREE.Color(pal[0]), Math.min(1, dt * 2)); this.colB.lerp(new THREE.Color(pal[1]), Math.min(1, dt * 2));
+    const { t, fase, energia, luz } = info;
     const pulso = info.activo ? Math.pow(1 - fase, 3) : 0.15 + 0.1 * Math.sin(t);
-    const fuerte = info.seccion === 'drop' || info.seccion === 'drop2';
+    const on = (1 - luz.negro) * luz.maestro;
+    this.colA.copy(luz.colA); this.colB.copy(luz.colB);
 
     const u = this.uLed;
     u.uT.value = t; u.uPulso.value = pulso; u.uEnergia.value = info.activo ? 0.25 + 0.75 * energia : 0.15;
-    u.uStrobe.value = Math.max(info.estrobo * 0.85, info.golpe);
+    u.uStrobe.value = Math.max(luz.estrobo * 0.6 * on, info.golpe, info.flash * 0.85);
+    u.uBrillo.value = on;
 
-    // focos
-    const vivo = info.activo ? (fuerte ? 1 : info.seccion === 'break' ? 0.35 : 0.6) : 0.25;
+    // haces
+    const vel = luz.beam > 0.6 ? 1.6 : 0.6;
     this.focos.forEach((f, i) => {
-      const vel = fuerte ? 1.6 : 0.6;
       if (f.haciaEscenario) {
         f.pivote.rotation.x = -0.9 + 0.25 * Math.sin(t * vel * 0.7 + f.fase);
         f.pivote.rotation.z = 0.35 * Math.sin(t * vel * 0.5 + f.fase);
@@ -151,15 +154,28 @@ export class Sala {
         f.pivote.rotation.z = 0.5 * Math.sin(t * vel * 0.6 + f.fase * 1.7);
       }
       const c = (i % 2 ? this.colB : this.colA);
-      const k = (vivo * (0.55 + 0.45 * pulso) * (0.6 + 0.4 * energia) + info.golpe) * (f.haciaEscenario ? 0.35 : 1);
+      const k = (luz.beam * (0.55 + 0.45 * pulso) * (0.6 + 0.4 * energia) * on + info.golpe) * (f.haciaEscenario ? 0.35 : 1);
       f.haz.material.color.copy(c).multiplyScalar(k);
-      f.cabeza.material.color.copy(c).multiplyScalar(0.6 + k);
+      f.cabeza.material.color.copy(c).multiplyScalar(0.3 + k);
     });
 
+    // wash: luces del escenario y baño de color sobre la pista
     this.luzA.color.copy(this.colA); this.luzB.color.copy(this.colB);
-    this.luzA.intensity = this.luzB.intensity = 2 + 8 * pulso * vivo + 20 * info.golpe;
-    this.borde.material.color.copy(this.colA).multiplyScalar(0.4 + pulso);
+    this.luzA.intensity = this.luzB.intensity = (1.5 + 10 * luz.wash * (0.5 + 0.5 * pulso)) * on + 20 * info.golpe;
+    this.matPista.emissive.copy(this.colA).multiplyScalar(0.06 * luz.wash * on * (0.6 + 0.4 * pulso));
+    this.borde.material.color.copy(this.colA).multiplyScalar((0.4 + pulso) * on);
     for (const p of this.platos) p.material.color.copy(this.colB);
+
+    // láser
+    this.laser.visible = luz.laser * on > 0.02;
+    if (this.laser.visible) {
+      const n = this.rayos.length;
+      this.rayos.forEach((r, i) => {
+        const a = (i / (n - 1) - 0.5) * 1.3 + 0.35 * Math.sin(t * 1.1);
+        r.rotation.set(0.12 + 0.1 * Math.sin(t * 0.7 + i * 0.4), a, 0);
+        r.material.color.copy(i % 2 ? this.colB : this.colA).multiplyScalar(luz.laser * on * (0.6 + 0.4 * pulso) * 3);
+      });
+    }
 
     // público: botan al tiempo, más cuanta más energía
     const amp = info.activo ? 0.04 + 0.16 * energia : 0.015;
@@ -174,8 +190,8 @@ export class Sala {
     this.publico.instanceMatrix.needsUpdate = true;
     this.dj.position.y = 0.7 + Math.abs(Math.sin(fase * Math.PI)) * (info.activo ? 0.05 : 0.01);
 
-    // destello
-    const op = Math.max(info.estrobo * 0.35, info.golpe * 0.6);
+    // destello que envuelve todo
+    const op = Math.max(luz.estrobo * 0.18 * on, info.golpe * 0.6, info.flash * 0.35);
     this.flash.visible = op > 0.01; this.flash.material.opacity = op;
   }
 }

@@ -1,11 +1,8 @@
-// El tema: estructura por partes, la base generada (sin batería) y la partitura que toca el jugador.
-// Todo tema tiene las mismas 5 partes (el drop sale dos veces): así la mesa de luces sirve para cualquiera.
+// Los temas: un solo motor con 3 estilos (techno, house y hard techno). Todos tienen las mismas partes
+// (intro, subida, drop, break, drop final y final), así la mesa de luces sirve para cualquiera.
+// Cada tema trae su tempo, su tonalidad, la base (sin batería) y la partitura que toca el jugador.
 
-export const BPM = 128;
-export const BEAT = 60 / BPM;
-export const PASO = BEAT / 4;          // una semicorchea
-
-const SECC = [
+const ESTRUCTURA = [
   { id: 'intro', nombre: 'Intro', compases: 8 },
   { id: 'subida', nombre: 'Subida', compases: 8 },
   { id: 'drop', nombre: 'Drop', compases: 16 },
@@ -13,53 +10,76 @@ const SECC = [
   { id: 'drop2', nombre: 'Drop final', compases: 16 },
   { id: 'final', nombre: 'Final', compases: 8 },
 ];
-let acum = 0;
-export const SECCIONES = SECC.map(s => { const r = { ...s, inicio: acum, fin: acum + s.compases * 16 }; acum = r.fin; return r; });
-export const TOTAL_PASOS = acum;
 
-export function seccionEn(paso) {
-  for (const s of SECCIONES) if (paso < s.fin) return s;
-  return SECCIONES[SECCIONES.length - 1];
+export const ESTILOS = {
+  techno: { nombre: 'Techno', bpm: 128 },
+  house: { nombre: 'House', bpm: 122 },
+  hard: { nombre: 'Hard techno', bpm: 145 },
+};
+
+// progresiones de 4 compases: raíz del bajo (Hz) y acorde (Hz)
+const nota = n => 440 * Math.pow(2, (n - 69) / 12);       // MIDI → Hz
+const acorde = (raiz, tipo) => (tipo === 'm' ? [0, 3, 7] : [0, 4, 7]).map(i => nota(raiz + i));
+const PROGRESIONES = {
+  am: [[45, 'm'], [45, 'm'], [41, 'M'], [43, 'M']],         // La m · Fa · Sol
+  dm: [[50, 'm'], [46, 'M'], [48, 'M'], [45, 'm']],         // Re m · Si b · Do · La m
+  fm: [[41, 'm'], [44, 'M'], [39, 'M'], [41, 'm']],         // Fa m · La b · Mi b · Fa m
+  em: [[40, 'm'], [40, 'm'], [36, 'M'], [38, 'M']],         // Mi m · Do · Re
+};
+
+export function crearTema({ titulo, estilo = 'techno', tono = 'am', variante = 0 }) {
+  const bpm = ESTILOS[estilo].bpm, beat = 60 / bpm, paso = beat / 4;
+  let acum = 0;
+  const secciones = ESTRUCTURA.map(s => { const r = { ...s, inicio: acum, fin: acum + s.compases * 16 }; acum = r.fin; return r; });
+  const prog = PROGRESIONES[tono].map(([r, t]) => ({ bajo: nota(r - 12), acorde: acorde(r + 12, t), arp: acorde(r + 24, t) }));
+  const tema = {
+    titulo, estilo, variante, estiloNombre: ESTILOS[estilo].nombre, bpm, beat, paso, secciones, total: acum, prog,
+    duracion: acum * paso,
+    seccionEn(p) { for (const s of secciones) if (p < s.fin) return s; return secciones[secciones.length - 1]; },
+  };
+  tema.notas = generarNotas(tema);
+  return tema;
 }
 
-// La menor: A, A, F, G cada cuatro compases
-const RAIZ = [55, 55, 43.65, 49];
-const ACORDES = [[220, 261.63, 329.63], [220, 261.63, 329.63], [174.61, 220, 261.63], [196, 246.94, 293.66]];
-const PENTA = [440, 523.25, 587.33, 659.25, 783.99, 880];
-
 // ---------- partitura del jugador ----------
-export function generarNotas() {
-  const n = [];
+function generarNotas(tema) {
+  const n = [], est = tema.estilo, va = tema.variante;
   const nota = (paso, pieza) => n.push({ paso, pieza });
-  for (const s of SECCIONES) {
+  for (const s of tema.secciones) {
     for (let c = 0; c < s.compases; c++) {
       const b = s.inicio + c * 16;
       const ultimo = c === s.compases - 1;
-      const relleno = (s.id === 'subida' && ultimo) || ((s.id === 'drop' || s.id === 'drop2') && c % 8 === 7);
+      const drop = s.id === 'drop' || s.id === 'drop2';
+      const relleno = (s.id === 'subida' && ultimo) || (drop && c % 8 === 7);
+      // platillo del pulso: house usa charles abierto en el contratiempo, hard el ride en el drop final
+      const platillo = s.id === 'drop2' && est !== 'house' ? 'ride' : est === 'house' && drop ? 'charlesAbierto' : 'charles';
       switch (s.id) {
         case 'intro':
           for (let t = 0; t < 4; t++) nota(b + t * 4, 'bombo');
           if (c >= 4) for (let t = 0; t < 4; t++) nota(b + t * 4 + 2, 'charles');
           break;
-        case 'subida':
-        case 'drop':
-        case 'drop2': {
-          const platillo = s.id === 'drop2' ? 'ride' : 'charles';
+        case 'subida': case 'drop': case 'drop2':
           for (let t = 0; t < 4; t++) nota(b + t * 4, 'bombo');
-          if (c % 4 === 0 && s.id !== 'subida') nota(b, 'crash');      // el primero es el «golpe de luz»
+          if (c % 4 === 0 && s.id !== 'subida') nota(b, 'crash');       // el primero es el «golpe de luz»
           if (relleno) {
-            nota(b + 2, platillo); nota(b + 6, platillo);
-            nota(b + 4, 'caja');
+            nota(b + 2, platillo); nota(b + 6, platillo); nota(b + 4, 'caja');
             if (s.id === 'drop2' && ultimo) { nota(b + 8, 'caja'); nota(b + 10, 'caja'); }
             else nota(b + 10, platillo);
-            nota(b + 12, 'tom1'); nota(b + 14, 'tom2');
+            if (va === 1) { nota(b + 8, 'tom1'); nota(b + 9, 'tom1'); }
+            if (est === 'hard') { nota(b + 12, 'tom1'); nota(b + 13, 'tom1'); nota(b + 14, 'tom2'); nota(b + 15, 'tom2'); }
+            else { nota(b + 12, 'tom1'); nota(b + 14, 'tom2'); }
           } else {
             for (let t = 0; t < 4; t++) nota(b + t * 4 + 2, platillo);
             if (s.id !== 'subida' || c >= 4) { nota(b + 4, 'caja'); nota(b + 12, 'caja'); }
+            // hard techno: semicorcheas de charles en el drop; house: charles cerrado extra antes del 3
+            if (est === 'hard' && s.id === 'drop' && c % 2 === 1) { nota(b + 7, 'charles'); nota(b + 15, 'charles'); }
+            if (est === 'house' && drop && c % 2 === 1) nota(b + 7, 'charles');
+            // segundo tema: caja fantasma antes del compás y tom en el contratiempo del 4 cada 4 compases
+            if (va === 1 && drop && c % 2 === 1) nota(b + 14, 'caja');
+            if (va === 1 && drop && c % 4 === 2) nota(b + 15, 'tom2');
           }
           break;
-        }
-        case 'break': break;                                          // libre: lo que toques es relleno
+        case 'break': break;                                             // libre: lo que toques es relleno
         case 'final':
           if (c < 6) for (let t = 0; t < 4; t++) nota(b + t * 4, 'bombo');
           if (c < 4) for (let t = 0; t < 4; t++) nota(b + t * 4 + 2, 'charles');
@@ -73,27 +93,28 @@ export function generarNotas() {
 
 // ---------- la base: se programa por adelantado sobre el reloj de audio ----------
 export class Base {
-  constructor(motor) { this.m = motor; this.t0 = null; this.sig = 0; }
-  empezar(t0) { this.t0 = t0; this.sig = 0; }
+  constructor(motor) { this.m = motor; this.t0 = null; this.sig = 0; this.tema = null; }
+  empezar(tema, t0) { this.tema = tema; this.t0 = t0; this.sig = 0; this.m.ajustarEco(tema.beat); }
   detener() { this.t0 = null; }
   get sonando() { return this.t0 !== null; }
 
   programar(margen = 0.18) {
     if (this.t0 === null) return;
-    const hasta = this.m.ahora + margen;
-    while (this.sig < TOTAL_PASOS && this.t0 + this.sig * PASO < hasta) {
-      this.#paso(this.sig, this.t0 + this.sig * PASO);
+    const T = this.tema, hasta = this.m.ahora + margen;
+    while (this.sig < T.total && this.t0 + this.sig * T.paso < hasta) {
+      this.#paso(this.sig, this.t0 + this.sig * T.paso);
       this.sig++;
     }
   }
 
   #paso(p, t) {
-    const m = this.m, s = seccionEn(p);
+    const m = this.m, T = this.tema, est = T.estilo, s = T.seccionEn(p);
     const c = Math.floor((p - s.inicio) / 16), i = p % 16, sub = i % 4;
-    const compas = Math.floor(p / 16), k = compas % 4;
-    const avance = (p - s.inicio) / (s.fin - s.inicio);         // 0..1 dentro de la parte
+    const compas = Math.floor(p / 16), ch = T.prog[compas % 4];
+    const avance = (p - s.inicio) / (s.fin - s.inicio);
+    const drop = s.id === 'drop' || s.id === 'drop2';
 
-    if (s.id !== 'break' && sub === 0 && !(s.id === 'final' && c >= 6)) m.duck(t);
+    if (s.id !== 'break' && sub === 0 && !(s.id === 'final' && c >= 6)) m.duck(t, T.beat);
 
     // bajo
     let corte = 0;
@@ -103,21 +124,38 @@ export class Base {
     else if (s.id === 'drop2') corte = 1450;
     else if (s.id === 'final' && c < 6) corte = 800 * (1 - avance) + 200;
     if (corte) {
-      const rodante = s.id === 'drop' || s.id === 'drop2';
-      if (rodante ? sub !== 0 : sub === 2) m.bajo(t, RAIZ[k] * (rodante && sub === 3 ? 2 : 1), PASO * 0.9, corte);
+      if (est === 'house') { if (sub === 2 || (drop && i === 7)) m.bajo(t, ch.bajo * (i === 7 ? 2 : 1), T.paso * 1.6, corte * 0.8); }
+      else if (est === 'hard') { if (sub !== 0) m.bajo(t, ch.bajo, T.paso * 0.7, corte * 1.2, true); }    // retumbe
+      else {
+        const rodante = drop;
+        if (rodante ? sub !== 0 : sub === 2) m.bajo(t, ch.bajo * (rodante && sub === 3 ? 2 : 1), T.paso * 0.9, corte);
+      }
     }
 
-    // acordes cortos en los drops
-    if ((s.id === 'drop' || s.id === 'drop2') && (i === 6 || i === 14 || (s.id === 'drop2' && i === 10))) m.stab(t, ACORDES[k], s.id === 'drop2' ? 3400 : 2400);
+    // acordes
+    if (drop) {
+      if (est === 'house') { if (i === 2 || i === 6 || i === 10 || i === 14) m.organo(t, ch.acorde, T.paso * 1.5); }
+      else if (est === 'hard') { if (i === 0 && c % 2 === 0) m.stab(t, ch.acorde, 4200); }
+      else if (i === 6 || i === 14 || (s.id === 'drop2' && i === 10)) m.stab(t, ch.acorde, s.id === 'drop2' ? 3400 : 2400);
+    }
 
     // colchón en la intro y en el break
-    if ((s.id === 'intro' && c < 4 || s.id === 'break') && i === 0 && c % 2 === 0) m.pad(t, ACORDES[k], BEAT * 8);
-    if (s.id === 'break' && c >= 4 && (i === 6 || i === 14)) m.stab(t, ACORDES[k], 900 + 2000 * (c - 4) / 4);
+    if ((s.id === 'intro' && c < 4 || s.id === 'break') && i === 0 && c % 2 === 0) m.pad(t, ch.acorde, T.beat * 8);
+    if (s.id === 'break' && c >= 4 && (i === 6 || i === 14)) m.stab(t, ch.acorde, 900 + 2000 * (c - 4) / 4);
 
     // subidas de ruido antes de cada drop
-    if ((s.id === 'subida' || s.id === 'break') && c === 4 && i === 0) m.riser(t, BEAT * 16);
+    if ((s.id === 'subida' || s.id === 'break') && c === 4 && i === 0) m.riser(t, T.beat * 16);
 
-    // arpegio en el drop final
-    if (s.id === 'drop2' && sub !== 1) m.arp(t, PENTA[(i * 3 + compas) % PENTA.length]);
+    // arpegio en el drop final (en hard, a semicorcheas completas)
+    if (s.id === 'drop2' && (est === 'hard' || sub !== 1)) m.arp(t, ch.arp[(i * 2 + compas) % 3] * (i % 8 < 4 ? 1 : 2));
   }
+}
+
+// la noche 1: dos temas del mismo estilo (el del DJ elegido)
+export function setlist(estilo = 'techno') {
+  const tonos = { techno: ['am', 'fm'], house: ['dm', 'em'], hard: ['em', 'fm'] }[estilo];
+  return [
+    crearTema({ titulo: 'Apertura', estilo, tono: tonos[0] }),
+    crearTema({ titulo: 'Bombo Cero', estilo, tono: tonos[1], variante: 1 }),
+  ];
 }

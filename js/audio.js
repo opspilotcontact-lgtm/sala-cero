@@ -188,13 +188,19 @@ export class Motor {
   }
 
   // ---------- base (sin batería) ----------
-  duck(t) {
+  ajustarEco(beat) { if (this.eco) this.eco.delayTime.value = beat * 0.75; }
+  duck(t, beat = 0.47) {
     const g = this.base.gain;
-    g.setValueAtTime(0.28, t); g.linearRampToValueAtTime(1, t + 0.2);
+    g.setValueAtTime(0.28, t); g.linearRampToValueAtTime(1, t + beat * 0.43);
   }
-  bajo(t, f, dur, corte) {
-    const ctx = this.ctx, g = ctx.createGain(); this.#env(g, t, 0.55, 0.004, dur);
-    const lp = this.#filtro('lowpass', corte * 2.4, 6);
+  // retumbe: bajo saturado y sucio del hard techno
+  bajo(t, f, dur, corte, retumbe = false) {
+    const ctx = this.ctx, g = ctx.createGain(); this.#env(g, t, retumbe ? 0.42 : 0.55, 0.004, dur);
+    const lp = this.#filtro('lowpass', corte * 2.4, retumbe ? 2 : 6);
+    if (retumbe) {
+      const ws = ctx.createWaveShaper(); ws.curve = this.curva;
+      this.#osc('sine', f, t, dur).connect(ws).connect(lp);
+    }
     lp.frequency.setValueAtTime(corte * 2.4, t); lp.frequency.exponentialRampToValueAtTime(Math.max(60, corte * 0.6), t + dur);
     this.#osc('sawtooth', f, t, dur).connect(lp);
     const sub = ctx.createGain(); sub.gain.value = 0.6;
@@ -215,6 +221,28 @@ export class Motor {
     const lp = this.#filtro('lowpass', 1100, 1);
     for (const f of acorde) for (const d of [-11, 0, 11]) { const o = this.#osc('sawtooth', f, t, dur + 1.3); o.detune.value = d; o.connect(lp); }
     lp.connect(g); g.connect(this.baseVol); g.connect(this.envioBase);
+  }
+  // órgano tipo house: senos con armónicos, ataque rápido y algo de eco
+  organo(t, acorde, dur) {
+    const g = this.ctx.createGain(); this.#env(g, t, 0.07, 0.005, dur);
+    for (const f of acorde) for (const [k, a] of [[1, 1], [2, 0.5], [4, 0.25]]) {
+      const ga = this.ctx.createGain(); ga.gain.value = a;
+      this.#osc('sine', f * k, t, dur).connect(ga).connect(g);
+    }
+    g.connect(this.baseVol); g.connect(this.eco);
+  }
+  // público: ovación con palmas sueltas, decae en unos segundos
+  aplauso(t, dur = 4, fuerza = 1) {
+    const ctx = this.ctx, g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.12 * fuerza, t + 0.3);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    this.#ruido(t, dur).connect(this.#filtro('bandpass', 1400, 0.5)).connect(g).connect(this.comp);
+    g.connect(this.envioBase);
+    for (let i = 0; i < 60 * fuerza; i++) {
+      const tc = t + Math.random() * dur * 0.7, gc = ctx.createGain();
+      this.#env(gc, tc, (0.05 + Math.random() * 0.05) * fuerza * (1 - (tc - t) / dur), 0.001, 0.03);
+      this.#ruido(tc, 0.05).connect(this.#filtro('bandpass', 900 + Math.random() * 1500, 1.5)).connect(gc).connect(this.comp);
+    }
   }
   arp(t, f) {
     const g = this.ctx.createGain(); this.#env(g, t, 0.06, 0.002, 0.13);

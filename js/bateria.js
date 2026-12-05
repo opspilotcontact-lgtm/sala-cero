@@ -124,8 +124,8 @@ export class Bateria {
 
   golpear(nombre, vel, palillo = null) {
     const p = this.piezas[nombre]; if (!p) return;
-    let pieza = nombre;
-    this.motor.golpe(pieza, vel);
+    const sonido = this.variante ? this.variante(nombre, this.motor.ahora) : nombre;
+    this.motor.golpe(sonido, vel);
     p.brillo = 1;
     this.vibrar(palillo, 0.25 + 0.75 * vel, nombre === 'bombo' ? 35 : 22);
     this.alGolpe?.(nombre, vel, this.motor.ahora);

@@ -2,8 +2,8 @@
 // y la nota de cada golpe (perfecto, bien, fallo). El desfase medido en la calibración se resta
 // a la hora del golpe antes de juzgarlo.
 import * as THREE from 'three';
-import { PASO, seccionEn } from './tema.js';
 
+const pad = p => p === 'charlesAbierto' ? 'charles' : p;
 export const VENTANA = 0.13;         // s: más lejos de una nota, el golpe no cuenta para ella
 export const PERFECTO = 0.045;
 const ANTICIPO = 1.1;               // s que tarda un anillo en cerrarse
@@ -34,8 +34,9 @@ export class Guia {
     this.miss = 0;
   }
 
-  cargar(notas, t0, desfase) {
-    this.notas = notas.map(n => ({ ...n, t: t0 + n.paso * PASO, estado: null }));
+  cargar(tema, t0, desfase) {
+    this.tema = tema;
+    this.notas = tema.notas.map(n => ({ ...n, t: t0 + n.paso * tema.paso, estado: null }));
     this.t0 = t0; this.desfase = desfase; this.miss = 0;
     this.reiniciar();
     this.stats.total = this.notas.length;
@@ -49,7 +50,7 @@ export class Guia {
     let mejor = null, dmin = VENTANA;
     for (const n of this.notas) {
       if (n.t > t + VENTANA) break;
-      if (n.estado || n.pieza !== pieza) continue;
+      if (n.estado || pad(n.pieza) !== pieza) continue;
       const d = Math.abs(n.t - t);
       if (d <= dmin) { dmin = d; mejor = n; }
     }
@@ -61,8 +62,8 @@ export class Guia {
       s.racha++; s.rachaMax = Math.max(s.rachaMax, s.racha);
       r = { tipo: mejor.estado, nota: mejor, temprano: t < mejor.t };
     } else {
-      const paso = Math.floor((t - this.t0) / PASO);
-      if (paso >= 0 && seccionEn(paso).id === 'break') { s.rellenos++; r = { tipo: 'relleno' }; }
+      const paso = Math.floor((t - this.t0) / this.tema.paso);
+      if (this.tema && paso >= 0 && this.tema.seccionEn(paso).id === 'break') { s.rellenos++; r = { tipo: 'relleno' }; }
       else r = { tipo: 'extra' };
     }
     if (r.tipo !== 'extra') this.ultimo = { ...r, t: tGolpe };
@@ -87,7 +88,7 @@ export class Guia {
       const falta = n.t - ahoraVisual;
       if (falta > ANTICIPO) break;
       if (n.estado || falta < -0.06) continue;
-      const p = this.bat.piezas[n.pieza]; if (!p) continue;
+      const p = this.bat.piezas[pad(n.pieza)]; if (!p) continue;
       const a = this.anillos[k++];
       if (a.parent !== p.ancla) p.ancla.add(a);
       const x = Math.max(0, falta) / ANTICIPO;               // 1 → 0
@@ -99,6 +100,20 @@ export class Guia {
     }
     for (; k < POOL; k++) this.anillos[k].visible = false;
     return fallos;
+  }
+
+  // qué sonido toca un golpe en este pad ahora (charles abierto si la nota más cercana lo pide)
+  variante(pieza, tGolpe) {
+    if (pieza !== 'charles') return pieza;
+    const t = tGolpe - this.desfase;
+    let mejor = null, dmin = VENTANA;
+    for (let i = this.miss; i < this.notas.length; i++) {
+      const n = this.notas[i];
+      if (n.t > t + VENTANA) break;
+      if (n.estado || pad(n.pieza) !== 'charles') continue;
+      const d = Math.abs(n.t - t); if (d <= dmin) { dmin = d; mejor = n; }
+    }
+    return mejor ? mejor.pieza : pieza;
   }
 
   get precision() {
