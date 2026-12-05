@@ -1,0 +1,4 @@
+Muestras de batería: «Unruly Drums» de Karoryfer Samples, licencia CC0 1.0 (dominio público).
+https://github.com/sfzinstruments/karoryfer.unruly-drums
+Selección: 3 capas de fuerza (v1 suave, v2 media, v3 fuerte) x 2 tomas (r1, r2) por pieza,
+micros cercanos + ambiente mezclados en estéreo. Se regeneran con tools/muestras.py.

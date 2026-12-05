@@ -1,0 +1,237 @@
+// Motor de audio: un solo reloj (AudioContext) para la base, la batería y las luces.
+// La batería suena con muestras reales si existen en assets/bateria/<pieza>.(ogg|wav|mp3);
+// si no, con voces sintetizadas (respaldo). La base (sin batería) se genera aquí mismo.
+
+const PIEZAS = ['bombo', 'caja', 'charles', 'charlesAbierto', 'tom1', 'tom2', 'crash', 'ride'];
+
+export class Motor {
+  constructor() { this.ctx = null; this.muestras = {}; }
+
+  // tiene que llamarse dentro de un gesto del usuario (clic o entrar en VR)
+  iniciar() {
+    if (this.ctx) { this.ctx.resume(); return; }
+    const ctx = this.ctx = new AudioContext({ latencyHint: 'interactive' });
+
+    this.comp = ctx.createDynamicsCompressor();
+    this.comp.threshold.value = -12; this.comp.ratio.value = 3.5;
+    this.comp.attack.value = 0.004; this.comp.release.value = 0.16;
+    this.salida = ctx.createGain(); this.salida.gain.value = 0.9;
+    this.comp.connect(this.salida).connect(ctx.destination);
+
+    // batería
+    this.bateria = ctx.createGain(); this.bateria.gain.value = 1;
+    this.bateria.connect(this.comp);
+
+    // base con «sidechain»: baja de volumen en cada tiempo, como en el techno
+    this.base = ctx.createGain(); this.base.gain.value = 1;
+    this.baseVol = ctx.createGain(); this.baseVol.gain.value = 0.62;
+    this.baseVol.connect(this.base).connect(this.comp);
+
+    // reverb de sala (respuesta generada) y eco para el arpegio
+    this.rev = ctx.createConvolver(); this.rev.buffer = this.#respuesta(2.4, 2.6);
+    const vuelta = ctx.createGain(); vuelta.gain.value = 0.3;
+    this.rev.connect(vuelta).connect(this.comp);
+    this.envioBat = ctx.createGain(); this.envioBat.gain.value = 0.1;
+    this.bateria.connect(this.envioBat).connect(this.rev);
+    this.envioBase = ctx.createGain(); this.envioBase.gain.value = 1;
+    this.envioBase.connect(this.rev);
+
+    this.eco = ctx.createDelay(1); this.eco.delayTime.value = 60 / 128 * 0.75;
+    const realim = ctx.createGain(); realim.gain.value = 0.38;
+    const filtroEco = ctx.createBiquadFilter(); filtroEco.type = 'lowpass'; filtroEco.frequency.value = 2600;
+    this.eco.connect(filtroEco).connect(realim).connect(this.eco);
+    const ecoVol = ctx.createGain(); ecoVol.gain.value = 0.35;
+    filtroEco.connect(ecoVol).connect(this.base);
+
+    // ruido blanco reutilizable
+    const n = ctx.sampleRate * 2;
+    this.ruido = ctx.createBuffer(1, n, ctx.sampleRate);
+    const d = this.ruido.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+
+    // saturación suave para el bombo
+    this.curva = new Float32Array(1024);
+    for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; this.curva[i] = Math.tanh(2.2 * x); }
+
+    this.#cargarMuestras();
+  }
+
+  get ahora() { return this.ctx ? this.ctx.currentTime : 0; }
+  // lo que tarda el sonido programado «ahora» en salir por los altavoces
+  latencia() { return this.ctx ? (this.ctx.outputLatency || 0) + (this.ctx.baseLatency || 0) : 0; }
+  get conMuestras() { return Object.keys(this.muestras).length > 0; }
+
+  // assets/bateria/<pieza>_v<capa>_r<toma>.ogg (3 capas de fuerza x 2 tomas); si no, <pieza>.ogg|wav|mp3
+  async #cargarMuestras() {
+    const bajar = async url => {
+      try { const r = await fetch(url); if (!r.ok) return null; return await this.ctx.decodeAudioData(await r.arrayBuffer()); }
+      catch { return null; }
+    };
+    await Promise.all(PIEZAS.map(async p => {
+      const capas = await Promise.all([1, 2, 3].map(async v =>
+        (await Promise.all([1, 2].map(t => bajar(`assets/bateria/${p}_v${v}_r${t}.ogg`)))).filter(Boolean)));
+      if (capas.every(c => c.length)) { this.muestras[p] = capas; return; }
+      for (const ext of ['ogg', 'wav', 'mp3']) {
+        const b = await bajar(`assets/bateria/${p}.${ext}`);
+        if (b) { this.muestras[p] = [[b]]; return; }
+      }
+    }));
+  }
+
+  #respuesta(seg, caida) {
+    const ctx = this.ctx, n = Math.floor(ctx.sampleRate * seg);
+    const b = ctx.createBuffer(2, n, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) {
+      const d = b.getChannelData(c);
+      for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, caida);
+    }
+    return b;
+  }
+
+  // ---------- utilidades ----------
+  #env(g, t, pico, ataque, caida) {
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(pico, t + ataque);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + ataque + caida);
+  }
+  #ruido(t, dur) {
+    const s = this.ctx.createBufferSource(); s.buffer = this.ruido;
+    s.start(t, Math.random() * 1.5); s.stop(t + dur + 0.05);
+    return s;
+  }
+  #filtro(tipo, f, q = 0.7) {
+    const b = this.ctx.createBiquadFilter(); b.type = tipo; b.frequency.value = f; b.Q.value = q; return b;
+  }
+  #osc(tipo, f, t, dur) {
+    const o = this.ctx.createOscillator(); o.type = tipo; o.frequency.setValueAtTime(f, t);
+    o.start(t); o.stop(t + dur + 0.05); return o;
+  }
+  // platillo metálico: seis cuadradas desafinadas entre sí
+  #metal(t, dur, pico, centro, destino) {
+    const g = this.ctx.createGain(); this.#env(g, t, pico, 0.002, dur);
+    const bp = this.#filtro('bandpass', centro, 0.9), hp = this.#filtro('highpass', centro * 0.7);
+    for (const f of [205.3, 304.4, 369.6, 522.7, 540, 800]) this.#osc('square', f * 1.7, t, dur).connect(bp);
+    bp.connect(hp).connect(g).connect(destino);
+  }
+
+  // ---------- batería ----------
+  golpe(pieza, vel = 0.8, t = this.ahora) {
+    if (!this.ctx) return;
+    const v = Math.max(0.15, Math.min(1, vel));
+    const m = this.muestras[pieza];
+    if (m) {
+      // la capa grabada da el timbre de la fuerza; dentro de la capa, el volumen afina
+      const ci = m.length === 1 ? 0 : v < 0.45 ? 0 : v < 0.78 ? 1 : 2;
+      const capa = m[ci];
+      this.toma = (this.toma || 0) + 1;
+      const s = this.ctx.createBufferSource(); s.buffer = capa[this.toma % capa.length];
+      s.playbackRate.value = 1 + (Math.random() - 0.5) * 0.012;   // que dos golpes no suenen clonados
+      const base = [0.45, 0.78, 1][ci];
+      const g = this.ctx.createGain(); g.gain.value = 1.25 * Math.min(1, 0.7 + 0.3 * v / base);
+      const lp = this.#filtro('lowpass', 6000 + 14000 * v);
+      s.connect(lp).connect(g).connect(this.bateria); s.start(t);
+      return;
+    }
+    const B = this.bateria, ctx = this.ctx;
+    switch (pieza) {
+      case 'bombo': {
+        const o = ctx.createOscillator(); o.type = 'sine';
+        o.frequency.setValueAtTime(175, t);
+        o.frequency.exponentialRampToValueAtTime(54, t + 0.06);
+        o.frequency.exponentialRampToValueAtTime(42, t + 0.4);
+        const ws = ctx.createWaveShaper(); ws.curve = this.curva;
+        const g = ctx.createGain(); this.#env(g, t, 1.15 * v, 0.002, 0.46);
+        o.connect(ws).connect(g).connect(B); o.start(t); o.stop(t + 0.55);
+        const gc = ctx.createGain(); this.#env(gc, t, 0.35 * v, 0.001, 0.012);
+        this.#ruido(t, 0.02).connect(this.#filtro('highpass', 1800)).connect(gc).connect(B);
+        break;
+      }
+      case 'caja': {
+        const gt = ctx.createGain(); this.#env(gt, t, 0.5 * v, 0.001, 0.11);
+        const o = this.#osc('triangle', 205, t, 0.15); o.frequency.exponentialRampToValueAtTime(165, t + 0.08);
+        o.connect(gt).connect(B);
+        const gn = ctx.createGain(); this.#env(gn, t, 0.85 * v, 0.001, 0.2);
+        this.#ruido(t, 0.25).connect(this.#filtro('highpass', 1100)).connect(this.#filtro('lowpass', 9500)).connect(gn).connect(B);
+        break;
+      }
+      case 'charles': case 'charlesAbierto': {
+        const dur = pieza === 'charles' ? 0.05 : 0.34;
+        const g = ctx.createGain(); this.#env(g, t, 0.32 * v, 0.001, dur);
+        this.#ruido(t, dur + 0.05).connect(this.#filtro('highpass', 7600)).connect(this.#filtro('peaking', 10500, 1.2)).connect(g).connect(B);
+        this.#metal(t, dur * 0.8, 0.05 * v, 9000, B);
+        break;
+      }
+      case 'tom1': case 'tom2': {
+        const f = pieza === 'tom1' ? 210 : 150;
+        const g = ctx.createGain(); this.#env(g, t, 0.95 * v, 0.002, 0.4);
+        const o = this.#osc('sine', f, t, 0.45); o.frequency.exponentialRampToValueAtTime(f * 0.62, t + 0.3);
+        o.connect(g).connect(B);
+        const gn = ctx.createGain(); this.#env(gn, t, 0.18 * v, 0.001, 0.05);
+        this.#ruido(t, 0.08).connect(this.#filtro('lowpass', 3200)).connect(gn).connect(B);
+        break;
+      }
+      case 'crash': {
+        const g = ctx.createGain(); this.#env(g, t, 0.42 * v, 0.003, 1.9);
+        this.#ruido(t, 2).connect(this.#filtro('highpass', 4200)).connect(g).connect(B);
+        this.#metal(t, 1.3, 0.16 * v, 7000, B);
+        break;
+      }
+      case 'ride': {
+        this.#metal(t, 0.95, 0.2 * v, 5200, B);
+        const gp = ctx.createGain(); this.#env(gp, t, 0.06 * v, 0.001, 0.6);
+        this.#osc('sine', 2950, t, 0.65).connect(gp).connect(B);
+        const gn = ctx.createGain(); this.#env(gn, t, 0.08 * v, 0.001, 0.22);
+        this.#ruido(t, 0.3).connect(this.#filtro('highpass', 8500)).connect(gn).connect(B);
+        break;
+      }
+    }
+  }
+
+  // ---------- base (sin batería) ----------
+  duck(t) {
+    const g = this.base.gain;
+    g.setValueAtTime(0.28, t); g.linearRampToValueAtTime(1, t + 0.2);
+  }
+  bajo(t, f, dur, corte) {
+    const ctx = this.ctx, g = ctx.createGain(); this.#env(g, t, 0.55, 0.004, dur);
+    const lp = this.#filtro('lowpass', corte * 2.4, 6);
+    lp.frequency.setValueAtTime(corte * 2.4, t); lp.frequency.exponentialRampToValueAtTime(Math.max(60, corte * 0.6), t + dur);
+    this.#osc('sawtooth', f, t, dur).connect(lp);
+    const sub = ctx.createGain(); sub.gain.value = 0.6;
+    this.#osc('sine', f, t, dur).connect(sub).connect(g);
+    lp.connect(g).connect(this.baseVol);
+  }
+  stab(t, acorde, corte = 2600) {
+    const g = this.ctx.createGain(); this.#env(g, t, 0.13, 0.003, 0.26);
+    const lp = this.#filtro('lowpass', corte, 3);
+    lp.frequency.setValueAtTime(corte, t); lp.frequency.exponentialRampToValueAtTime(380, t + 0.25);
+    for (const f of acorde) for (const d of [-7, 7]) { const o = this.#osc('sawtooth', f, t, 0.3); o.detune.value = d; o.connect(lp); }
+    lp.connect(g); g.connect(this.baseVol); g.connect(this.eco);
+  }
+  pad(t, acorde, dur) {
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.05, t + 0.9);
+    g.gain.setValueAtTime(0.05, t + dur - 0.2); g.gain.linearRampToValueAtTime(0.0001, t + dur + 1.2);
+    const lp = this.#filtro('lowpass', 1100, 1);
+    for (const f of acorde) for (const d of [-11, 0, 11]) { const o = this.#osc('sawtooth', f, t, dur + 1.3); o.detune.value = d; o.connect(lp); }
+    lp.connect(g); g.connect(this.baseVol); g.connect(this.envioBase);
+  }
+  arp(t, f) {
+    const g = this.ctx.createGain(); this.#env(g, t, 0.06, 0.002, 0.13);
+    this.#osc('square', f, t, 0.16).connect(this.#filtro('lowpass', 2400, 2)).connect(g);
+    g.connect(this.baseVol); g.connect(this.eco);
+  }
+  riser(t, dur) {
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.22, t + dur);
+    g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.05);
+    const bp = this.#filtro('bandpass', 300, 5);
+    bp.frequency.setValueAtTime(300, t); bp.frequency.exponentialRampToValueAtTime(7000, t + dur);
+    this.#ruido(t, dur).connect(bp).connect(g);
+    g.connect(this.baseVol); g.connect(this.envioBase);
+  }
+  click(t, acento = false) {
+    const g = this.ctx.createGain(); this.#env(g, t, 0.35, 0.001, 0.05);
+    this.#osc('sine', acento ? 1760 : 1180, t, 0.08).connect(g).connect(this.comp);
+  }
+}
