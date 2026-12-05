@@ -6,6 +6,7 @@ import { Superficie, Toques, textoAjustado, rect } from './ui.js';
 import { dibujarCartel, lienzoCartel, PROPORCION } from './carteles.js';
 import { eventoDe, opcionDe } from './economia.js';
 import { EstudioUI } from './estudio_ui.js';
+import { aditivoMR } from './luzmr.js';
 import { DJS, CARTELES, ENTRADAS, COPAS, PROMOS, EXTRAS, EFECTOS, nuevasDecisiones, djDe, cartelDe,
   gastosPrevistos, estimarAsistencia, euros, miles, aciertoLuces } from './economia.js';
 import { FOCOS, ENTRADAS as ENTRADAS_LUZ, PROGRAMA_BASE } from './luces.js';
@@ -39,6 +40,7 @@ export class Vispera {
     this.cuarto = new THREE.Group(); g.add(this.cuarto);
     const pared = new THREE.MeshStandardMaterial({ color: '#2a2520', roughness: 0.95, side: THREE.BackSide });
     const caja = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.7, 4.2), pared); caja.position.set(0, 2.7 / 2 - 0.74, 0.9); this.cuarto.add(caja);
+    this.paredes = caja;
     const lampara = new THREE.PointLight('#ffd9a8', 3, 6, 1.5); lampara.position.set(-0.6, 0.9, 0.2); this.cuarto.add(lampara);
     this.cuarto.add(new THREE.HemisphereLight('#bfb3a3', '#201a14', 0.7));
     this.mesa = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.04, 0.75), new THREE.MeshStandardMaterial({ color: '#6b4a32', roughness: 0.7 }));
@@ -120,14 +122,15 @@ export class Vispera {
     const yugo = new THREE.Group(); yugo.position.y = 0.09; f.add(yugo);
     const cabeza = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.09, 16), negro); cabeza.rotation.x = Math.PI / 2; yugo.add(cabeza);
     this.lente = new THREE.Mesh(new THREE.CircleGeometry(0.03, 20), new THREE.MeshBasicMaterial({ color: '#222', toneMapped: false }));
-    this.lente.position.z = -0.046; this.lente.rotation.y = Math.PI; yugo.add(this.lente);
+    this.lente.position.z = 0.046; yugo.add(this.lente);              // el haz sale por +Z
     const geo = new THREE.ConeGeometry(0.5, 3, 24, 1, true); geo.translate(0, -1.5, 0); geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position, col = new Float32Array(pos.count * 4);
-    for (let i = 0; i < pos.count; i++) col.set([1, 1, 1, 0.45 * Math.pow(1 + pos.getZ(i) / 3, 1.8)], i * 4);
+    for (let i = 0; i < pos.count; i++) col.set([1, 1, 1, 0.45 * Math.pow(1 - pos.getZ(i) / 3, 1.8)], i * 4);
     geo.setAttribute('color', new THREE.BufferAttribute(col, 4));
-    this.haz = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false, fog: false }));
+    this.haz = new THREE.Mesh(geo, aditivoMR(new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false })));
     this.haz.visible = false; yugo.add(this.haz);
     this.luzPrueba = new THREE.PointLight('#ffffff', 0, 4, 1.4); this.luzPrueba.position.set(0, 0.3, 0); f.add(this.luzPrueba);
+    yugo.rotation.order = 'YXZ';                  // primero gira, luego cabecea
     this.yugo = yugo;
   }
 
@@ -522,29 +525,80 @@ export class Vispera {
       this.ledImpresora.material.color.set(Math.floor(im.t * 6) % 2 ? '#ffb02b' : '#3bff7a');
       if (k >= 1) { this.impresion = null; this.ledImpresora.material.color.set('#3bff7a'); }
     }
-    // foco de prueba
+    this.#luces(dt);
+  }
+
+  // ---------- luz: foco de prueba, llamada de la noche, amanecer y brillos ----------
+  // la luz de la víspera sale por dos caminos: luces three.js para los objetos virtuales
+  // y LuzMR (receptores) para tus paredes, suelo y mesa reales
+  #luces(dt) {
+    const L = this.luz; L?.limpiar();
+    this.tLuz = (this.tLuz || 0) + dt;
+    let escena = null, t = 0, k = 1, estrobo = 0, gobo = 0, angulo = 0.3, giro = 0;
     const pr = this.prueba;
-    if (pr) {
-      pr.t += dt;
-      const e = pr.escena, fase = (pr.t * 2.1) % 1;
-      const a = new THREE.Color(e.colores[0]), b = new THREE.Color(e.colores[1]);
-      const col = a.clone().lerp(b, 0.5 + 0.5 * Math.sin(pr.t * 3));
-      let k = e.entrada === 'fade' ? Math.min(1, pr.t / 0.8) : 1;
-      if (e.entrada === 'blackout' && pr.t < 0.35) k = 0;
-      const estrobo = e.estrobo && fase < 0.12 ? 1 : 0;
-      const beam = e.foco === 'wash' ? 0.25 : 1;
-      this.haz.visible = true;
-      this.haz.material.color.copy(col).multiplyScalar(k * beam + estrobo);
-      this.lente.material.color.copy(col).multiplyScalar(0.4 + k);
-      this.luzPrueba.color.copy(col); this.luzPrueba.intensity = k * (e.foco === 'wash' ? 4 : 1.5) + estrobo * 6;
-      this.yugo.rotation.set(-0.9 + 0.3 * Math.sin(pr.t * (e.foco === 'wash' ? 0.8 : 2)), 0.6 * Math.sin(pr.t * 1.3), 0);
-      if (pr.t > pr.dur) { this.prueba = null; this.haz.visible = false; this.luzPrueba.intensity = 0; this.lente.material.color.set('#222'); }
+    if (this.fiesta) {
+      // la noche llama: el foco se vuelve loco al tempo y la habitación parpadea
+      const f = this.fiesta; f.t += dt;
+      const beat = 60 / 128, b = Math.floor(f.t / beat), fase = (f.t / beat) % 1;
+      escena = { colores: b % 2 ? ['#ff2bd6', '#2b4cff'] : ['#2bfff0', '#7a2bff'], foco: b % 4 < 2 ? 'beam' : 'laser', estrobo: true, entrada: 'corte' };
+      t = f.t; estrobo = fase < 0.1 ? 1 : 0; k = Math.min(1, f.t / 0.3);
+      giro = f.t * 3; gobo = escena.foco === 'laser' ? 3 : 1 + (b % 2); angulo = escena.foco === 'laser' ? 0.6 : 0.22;
+      this.yugo.rotation.set(-0.25 + 0.3 * Math.sin(f.t * 5), Math.PI + 1.1 * Math.sin(f.t * 3.3), 0);
+    } else if (pr) {
+      pr.t += dt; escena = pr.escena; t = pr.t;
+      const fase = (pr.t * 2.1) % 1;
+      k = escena.entrada === 'fade' ? Math.min(1, pr.t / 0.8) : 1;
+      if (escena.entrada === 'blackout' && pr.t < 0.35) k = 0;
+      estrobo = escena.estrobo && fase < 0.12 ? 1 : 0;
+      gobo = escena.foco === 'wash' ? 0 : escena.foco === 'laser' ? 3 : 1;
+      angulo = escena.foco === 'wash' ? 0.5 : escena.foco === 'laser' ? 0.55 : 0.2;
+      giro = pr.t * (escena.foco === 'wash' ? 0.3 : 1.2);
+      // apunta a la pared que tienes delante (detrás de la mesa), barriendo
+      this.yugo.rotation.set(-0.22 + 0.15 * Math.sin(pr.t * (escena.foco === 'wash' ? 0.8 : 2)), Math.PI + 0.7 * Math.sin(pr.t * 1.3), 0);
+      if (pr.t > pr.dur) { this.prueba = null; escena = null; }
+    }
+    if (escena) {
+      const a = new THREE.Color(escena.colores[0]), b = new THREE.Color(escena.colores[1]);
+      const col = a.clone().lerp(b, 0.5 + 0.5 * Math.sin(t * 3));
+      const fuerza = escena.foco === 'wash' ? 0.35 : 1;
+      this.haz.visible = escena.foco !== 'laser';
+      this.haz.material.color.copy(col).multiplyScalar(k * fuerza + estrobo);
+      this.lente.material.color.copy(col).multiplyScalar(0.4 + k + estrobo);
+      // la luz three.js solo para los objetos virtuales (las superficies las pinta LuzMR)
+      this.luzPrueba.color.copy(col); this.luzPrueba.intensity = (k * (escena.foco === 'wash' ? 2 : 0.8) + estrobo * 3);
+      if (L) {
+        const pos = this.lente.getWorldPosition(new THREE.Vector3());
+        const dir = new THREE.Vector3(0, 0, 1).transformDirection(this.yugo.matrixWorld);
+        const intensidad = escena.foco === 'wash' ? 1.3 : escena.foco === 'laser' ? 1.6 : 3;
+        L.foco(pos, dir, col.clone().multiplyScalar(k * intensidad), angulo, gobo, giro);
+        if (estrobo) L.flash(new THREE.Color(1, 1, 1).multiplyScalar(this.fiesta ? 0.35 : 0.22));
+      }
+    } else {
+      this.haz.visible = false; this.luzPrueba.intensity = 0; this.lente.material.color.set('#222');
+    }
+    if (!L) return;
+    // pantalla del portátil: un brillo frío sobre la mesa
+    L.punto(0, this.pantalla.malla.getWorldPosition(new THREE.Vector3()), new THREE.Color(0.22, 0.27, 0.4), 0.3);
+    // el trozo de techo late sobre la mesa
+    if (this.recuerdo) {
+      const pulso = 0.5 + 0.5 * Math.sin(this.tLuz * 2.2);
+      L.punto(1, this.luzTrozo.getWorldPosition(new THREE.Vector3()), this.luzTrozo.color.clone().multiplyScalar(0.25 + 0.5 * pulso), 0.22);
+    }
+    // amanecer: luz cálida por la «ventana» que se apaga despacio
+    if (this.cierre) {
+      this.tAmanecer = (this.tAmanecer || 0) + dt;
+      const kk = Math.max(0.05, 0.42 * Math.exp(-this.tAmanecer / 7));
+      const lado = new THREE.Vector3(1, -0.25, 0.3).applyQuaternion(this.g.getWorldQuaternion(new THREE.Quaternion()));
+      L.tinte(new THREE.Color(1, 0.55, 0.3).multiplyScalar(kk), lado);
     }
   }
 
   // tras la noche: Tito comenta y la impresora saca el ticket de caja
+  // conecta los receptores de luz (paredes y mesa del cuarto virtual)
+  conectarLuz(luz) { this.luz = luz; luz.receptorDe(this.paredes, 0.996); luz.receptorDe(this.mesa, 1.006); }
+
   amanecer(partida, cierre, climax = null) {
-    this.partida = partida; this.cierre = cierre;
+    this.partida = partida; this.cierre = cierre; this.tAmanecer = 0; this.fiesta = null;
     if (climax) this.#recuerdo(climax);
     for (const h of this.hojasImpresas) if (!h.userData.colgado) h.removeFromParent();
     this.hojasImpresas = this.hojasImpresas.filter(h => h.userData.colgado);

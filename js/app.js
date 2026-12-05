@@ -14,6 +14,7 @@ import { Luces, PROGRAMA_BASE } from './luces.js';
 import { Vispera } from './vispera.js';
 import { Climax } from './climax.js';
 import { capaActiva } from './estudio.js';
+import { LuzMR } from './luzmr.js';
 import { nuevaPartida, abrirPuertas, cerrarNoche, aplicarCierre } from './economia.js';
 
 const $ = id => document.getElementById(id);
@@ -50,6 +51,8 @@ const base = new Base(motor);
 const luces = new Luces();
 const escritorio = new THREE.Group(); scene.add(escritorio);
 const vispera = new Vispera(escritorio, motor, { alAbrir: abrirLaNoche, alSiguiente: siguienteVispera });
+const luzMR = new LuzMR(scene);
+vispera.conectarLuz(luzMR);
 
 // ---------- estado ----------
 const J = {
@@ -110,10 +113,15 @@ function abrirLaNoche(decisiones, programa) {
   sala.configurar({ asistencia: J.puertas.asistencia, humo: !!J.puertas.inventario.humo, cartel: vispera.cartelTextura, pantallas: !!J.puertas.inventario.pantallas });
   climax.reiniciar(); J.climaxVisto = null;
   J.iTema = 0; J.resultados = []; J.energia = J.puertas.energiaInicial; J.energiaSuma = 0; J.energiaN = 0;
+  // la noche llama: 2,4 s de luces locas en tu habitación y el bombo tras la puerta; luego el fundido
+  J.estado = 'llamada'; vispera.fiesta = { t: 0 };
+  const beat = 60 / 128, t0 = motor.ahora + 0.05;
+  for (let i = 0; i < 5; i++) motor.latido(t0 + i * beat, 0.6 + 0.1 * i);
+}
+function entrarEnLaSala() {
   motor.aplauso(motor.ahora + 0.2, 3, 0.3);
-  // fundido: habitación → negro → sala
   J.entrando = true;
-  fundir('#000', () => { verSala(); if (renderer.xr.isPresenting) colocarKit(); },
+  fundir('#000', () => { vispera.fiesta = null; verSala(); if (renderer.xr.isPresenting) colocarKit(); },
     () => { if (J.calibrado) { J.estado = 'listo'; J.mensaje = ''; } else empezarCalibracion(); });
 }
 // fundido a un color: a mitad cambia de escena, al final sigue el juego
@@ -390,6 +398,11 @@ function paso(dt, frame) {
   base.programar();
 
   if (escritorio.visible) vispera.paso(dt, puntas());
+  if (J.estado === 'llamada' && vispera.fiesta && vispera.fiesta.t > 2.4) entrarEnLaSala();
+  // receptores de luz: solo con el escritorio; los planos reales solo en realidad mixta
+  luzMR.g.visible = escritorio.visible;
+  if (J.modo === 'ar' && frame) luzMR.actualizarPlanos(frame, renderer.xr.getReferenceSpace());
+  else luzMR.suelo.visible = false;
   if (mundo.visible) bateria.paso(dt);
 
   // transición habitación → sala
@@ -452,7 +465,8 @@ function paso(dt, frame) {
 
   // el público: detrás de la puerta durante el fundido de entrada, dentro en la sala; más callado mientras suena un tema
   const gente = J.puertas ? J.puertas.asistencia / 150 : 0;
-  if (J.trans && J.trans.entrada) motor.publico(0.8 * gente, J.trans.t < J.trans.sube ? 0.1 * J.trans.t : 1);
+  if (J.estado === 'llamada') motor.publico(0.6 * gente, 0.05);
+  else if (J.trans && J.trans.entrada) motor.publico(0.8 * gente, J.trans.t < J.trans.sube ? 0.1 * J.trans.t : 1);
   else if (!mundo.visible) motor.publico(0, 0);
   else if (J.estado === 'tocando') motor.publico(0.35 * gente, 1);
   else motor.publico(0.75 * gente, 1);

@@ -95,6 +95,13 @@ export class Motor {
     if (Math.abs(e.nivel - nivel) > 0.01) { this.murmulloVol.gain.setTargetAtTime(0.09 * nivel, t, 0.4); e.nivel = nivel; }
     if (Math.abs(e.apertura - apertura) > 0.01) { this.puerta.frequency.setTargetAtTime(250 + 5500 * apertura * apertura, t, 0.25); e.apertura = apertura; }
   }
+  // bombo ahogado «al otro lado de la puerta» (la llamada de la noche)
+  latido(t, fuerza = 1) {
+    if (!this.ctx) return;
+    const g = this.ctx.createGain(); this.#env(g, t, 0.35 * fuerza, 0.003, 0.25);
+    const o = this.#osc('sine', 120, t, 0.3); o.frequency.exponentialRampToValueAtTime(42, t + 0.12);
+    o.connect(this.#filtro('lowpass', 160, 0.7)).connect(g).connect(this.comp);
+  }
   // grito del público cuando entra un drop
   ovacion(t, fuerza = 1) {
     if (!this.ctx) return;
