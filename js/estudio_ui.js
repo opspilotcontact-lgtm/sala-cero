@@ -5,10 +5,9 @@ import * as THREE from 'three';
 import { Superficie, rect } from './ui.js';
 import { INSTRUMENTOS, GRADOS, AJUSTES, completarCapa, inspirar, frecuenciaRiff, duracionPasos, notasCapa } from './estudio.js';
 import { grabarMicro, guardarMuestra } from './micro.js';
-import { ESTILOS, PROGRESIONES } from './tema.js';
+import { PROGRESIONES } from './tema.js';
 
 const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-const TONO = { techno: 'am', house: 'dm', hard: 'em' };
 const COLOR_FILA = ['#ff3b5c', '#ff8a3b', '#ffd23b', '#7dffb0', '#3bd1ff', '#b65bff'];
 const VUELTAS = 4;
 
@@ -27,10 +26,11 @@ export class EstudioUI {
     this.#micro();
   }
 
+  // edita la melodía o el estribillo de tu tema (this.cual lo fija el asistente)
   get capa() {
-    const p = this.v.partida;
-    if (!p.estudio || !('donde' in p.estudio)) p.estudio = completarCapa(p.estudio);
-    return p.estudio;
+    const t = this.v.partida.tema, k = this.cual || 'melodia';
+    if (!('donde' in t[k])) t[k] = completarCapa(t[k]);
+    return t[k];
   }
 
   // ---------- el micro de la mesa ----------
@@ -96,12 +96,11 @@ export class EstudioUI {
     this.rejilla.emissive.setRGB(on, on * 0.1, on * 0.15);
   }
 
-  // tempo y acordes del estilo del DJ contratado (o techno si aún no hay)
+  // tempo, acordes y batería del drop de tu tema
   #ritmo() {
-    const dj = this.v.dj; const est = dj?.estilo || 'techno';
-    const bpm = ESTILOS[est].bpm, paso = 60 / bpm / 4;
-    const prog = PROGRESIONES[TONO[est]].map(([r, t]) => ({ raiz: r + 12, menor: t === 'm', bajo: 440 * Math.pow(2, (r - 12 - 69) / 12) }));
-    return { bpm, paso, prog };
+    const t = this.v.partida.tema, bpm = t.bpm, paso = 60 / bpm / 4;
+    const prog = PROGRESIONES[t.tono].map(([r, m]) => ({ raiz: r + 12, menor: m === 'm', bajo: 440 * Math.pow(2, (r - 12 - 69) / 12) }));
+    return { bpm, paso, prog, bateria: t.bateria.drop };
   }
 
   // ---------- reproducción ----------
@@ -126,8 +125,7 @@ export class EstudioUI {
       const compas = Math.floor((k - this.cuenta) / 16), ch = r.prog[((compas % 4) + 4) % 4];
       if (enCuenta) { if (i % 4 === 0) m.click(t, i === 0); }
       else {
-        if (i % 4 === 0) m.golpe('bombo', 0.6, t);
-        if (i % 4 === 2) m.golpe('charles', 0.35, t);
+        for (const [pz, vel] of [['bombo', 0.6], ['caja', 0.4], ['charles', 0.3], ['ride', 0.25]]) if (r.bateria[pz]?.[i]) m.golpe(pz, vel, t);
         if (this.grabando && i % 4 === 0) m.click(t, i === 0);
         if (capa.riff[i] >= 0) m.instrumento(capa.instrumento, t, frecuenciaRiff(capa, capa.riff[i], ch), r.paso * duracionPasos(capa.riff, i) * 0.95, capa);
         if (capa.bajo[i]) m.bajo(t, ch.bajo * (capa.bajo[i] === 2 ? 2 : 1), r.paso * 1.4, 900);
@@ -137,7 +135,7 @@ export class EstudioUI {
       if (i % 4 === 0) { this.columna = enCuenta ? -1 : i; this.v.repintar(); }
       const total = this.cuenta + 16 * (this.grabando ? VUELTAS : 4);
       if (this.sig >= total) {
-        if (this.grabando) this.v.decir?.(`Grabado: ${notasCapa(capa)} notas. Esta noche suena en los drops.`);
+        if (this.grabando) this.v.decir?.(`Grabado: ${notasCapa(capa)} notas en tu ${this.cual === 'estribillo' ? 'estribillo' : 'melodía'}.`);
         this.parar(); break;
       }
     }
@@ -176,7 +174,14 @@ export class EstudioUI {
   }
 
   // ---------- pestaña del portátil ----------
-  pintar(c, s) {
+  // dy: desplaza todo hacia abajo (el asistente pone su barra de pasos encima)
+  pintar(c, s0, dy = 0) {
+    const s = { W: s0.W, H: s0.H, boton: (x, y, w, h, f, o) => s0.boton(x, y + dy, w, h, f, o) };
+    c.save(); c.translate(0, dy);
+    this.#pintar(c, s);
+    c.restore();
+  }
+  #pintar(c, s) {
     const capa = this.capa, W = s.W;
     const chip = (x, y, w, h, txt, on, accion, color = '#eef0f5') => {
       c.fillStyle = on ? color : '#232633'; rect(c, x, y, w, h, 10); c.fill();
@@ -203,10 +208,10 @@ export class EstudioUI {
         s.boton(x, y, cw, rh, () => { capa.riff[i] = capa.riff[i] === f ? -1 : f; if (capa.riff[i] >= 0) this.tocar(f); this.v.repintar(); });
       }
     }
-    // bajo propio: apagado · nota · octava arriba
-    const yb = y0 + 6 * rh + 14;
-    c.fillStyle = '#9aa1b2'; c.font = `700 26px ${SANS}`; c.fillText('Bajo', 30, yb + 34);
-    for (let i = 0; i < 16; i++) {
+    // bajo propio (solo en la melodía): apagado · nota · octava arriba
+    const yb = y0 + 6 * rh + 14, conBajo = this.cual !== 'estribillo';
+    if (conBajo) c.fillStyle = '#9aa1b2', c.font = `700 26px ${SANS}`, c.fillText('Bajo', 30, yb + 34);
+    for (let i = 0; conBajo && i < 16; i++) {
       const x = x0 + i * cw, v = capa.bajo[i];
       c.fillStyle = v === 2 ? '#ffffff' : v === 1 ? '#9aa1b2' : i % 4 === 0 ? '#1f222e' : '#171922';
       rect(c, x + 3, yb + 3, cw - 6, rh - 6, 6); c.fill();
@@ -214,8 +219,10 @@ export class EstudioUI {
       s.boton(x, yb, cw, rh, () => { capa.bajo[i] = (capa.bajo[i] + 1) % 3; this.v.tic(); this.v.repintar(); });
     }
     // ajustes de sonido
-    const ya = yb + rh + 20, aw = (W - 60 - (AJUSTES.length - 1) * 12) / AJUSTES.length;
-    AJUSTES.forEach((a, k) => {
+    // «dónde suena» ya lo decide la Base de tu tema
+    const ajustes = AJUSTES.filter(a => a.id !== 'donde');
+    const ya = yb + rh + 20, aw = (W - 60 - (ajustes.length - 1) * 12) / ajustes.length;
+    ajustes.forEach((a, k) => {
       const x = 30 + k * (aw + 12);
       c.fillStyle = '#161821'; rect(c, x, ya, aw, 74, 10); c.fill();
       c.fillStyle = '#9aa1b2'; c.font = `600 22px ${SANS}`; c.fillText(a.nombre, x + 14, ya + 28);
@@ -227,7 +234,7 @@ export class EstudioUI {
     c.fillStyle = '#9aa1b2'; c.font = `italic 500 25px ${SANS}`;
     const n = notasCapa(capa);
     const est = this.grabando ? (this.sig < this.cuenta ? 'Cuenta… prepárate' : 'Grabando: toca el teclado de la mesa (o 1-6)')
-      : n ? `Tu riff (${n} notas) sonará en los drops de esta noche, sobre los acordes de cada tema.`
+      : n ? `${n} notas. Suena en las partes que marques en la Base, siguiendo tus acordes.`
         : 'Graba un riff tocando el teclado de la mesa, o pinta notas en la rejilla.';
     const voz = capa.instrumento === 'micro';
     const hayMuestra = !!this.v.motor.muestraDe?.(false);

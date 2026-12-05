@@ -67,3 +67,19 @@ El DJ de hard techno trae un estilo distinto en cada tema: noche 1 «Apertura» 
 - **Micro de la mesa**: botón REC en su base (o «Grabar voz» en el Estudio). Pide permiso, cuenta 3-2-1 y graba 2 s; recorta el silencio, normaliza y guarda la muestra (localStorage, sobrevive entre partidas). Se convierte en el instrumento «Tu voz», afinado por la rejilla, con opción **Al revés**. Se puede agarrar con el botón de agarre y vuelve a su sitio al soltarlo.
 - **Luz en realidad mixta** (`js/luzmr.js`): receptores invisibles sobre los planos que detectan las gafas (paredes, suelo, mesa) y sobre el cuarto virtual que suman la luz al passthrough sin taparlo: foco de prueba con gobo (puntos, rayas, láser), estrobo, brillo de la pantalla del portátil, el trozo de techo que late y luz cálida del amanecer al volver. Al abrir puertas, 2,4 s de láseres y bombo tras la puerta antes del fundido.
 - Pendiente de probar en la Quest: el permiso del micro dentro de la sesión inmersiva y los planos reales.
+
+## Tu tema (rediseño de la víspera)
+
+La víspera ya no contrata DJ: **el artista eres tú**. En el portátil, la pestaña «Tu tema» es un asistente de 6 pasos que arranca de una plantilla sacada de los patrones reales del estilo:
+
+1. **Estilo**: 8 estilos (techno, melódico, house, breaks, hard, industrial, acid, schranz), acordes (4 progresiones), tempo (±12 BPM) y título.
+2. **Partes**: largo de intro, subida, drop, break, drop final y final, y si cada una acaba en redoble.
+3. **Batería**: rejilla de 16 pasos × 7 piezas por parte. **Es la partitura que tocas esa noche.** Plantilla, vaciar, escuchar la parte en bucle y dificultad estimada (golpes/s del drop final). El crash de entrada de los drops lo pone el tema.
+4. **Base**: qué capas suenan en cada parte (bajo, acordes, colchón, arpegio, melodía, estribillo).
+5. **Melodía** y 6. **Estribillo**: el editor del Estudio (guitarra, piano, synth o tu voz del micro), afinado sobre tus acordes, con tu batería del drop sonando debajo. La melodía lleva además el bajo propio.
+
+«▶ Escuchar todo» toca el tema entero con tu batería. «Tema listo» lo da por bueno; tocar algo después pide confirmarlo otra vez.
+
+En la noche, la sala calienta con temas de tu familia de estilo y **tu tema cierra** (en la noche 2 es el del techo). Una pantalla a la izquierda enseña **cómo lo hiciste**: la línea de tiempo con tu batería y cada capa en su color, la cabeza de reproducción y un cartel con lo que entra y lo que sale en cada parte. El tema se guarda en la partida y la víspera siguiente se puede mejorar o empezar otro.
+
+Economía: sin caché de DJ; el directo cuesta «Sonido en directo» (220 € / 320 €) y el tirón crece de la noche 1 a la 2. El cartel anuncia tu tema.

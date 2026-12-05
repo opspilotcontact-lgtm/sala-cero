@@ -1,3 +1,4 @@
+import { FAMILIA } from './sesion.js';
 // La economía cerrada de Sala Cero (fórmulas del doc «Sala de fiestas VR — definición del juego»).
 // Números de partida: se afinan jugando.
 
@@ -47,9 +48,9 @@ export const EFECTOS = [
 // imprevistos: cada víspera Tito plantea uno con dos salidas
 // opción: coste (pagas antes de abrir) · publico (×) · energia (+) · costeCopa · aforo (máximo) · invitados (entradas gratis)
 export const EVENTOS = [
-  { id: 'rider', texto: 'El DJ ha mandado su rider: quiere cava y fruta en cabina.',
-    a: { texto: 'Se lo pongo (80 €)', coste: 80, energia: 0.06, nota: 'DJ contento: la sala arranca más arriba' },
-    b: { texto: 'Agua y gracias', energia: -0.05, nota: 'El DJ sale algo frío' } },
+  { id: 'rider', texto: 'El técnico de sonido pide una hora más de prueba para que tu tema suene redondo.',
+    a: { texto: 'Se la pago (80 €)', coste: 80, energia: 0.06, nota: 'Suenas mejor: la sala arranca más arriba' },
+    b: { texto: 'Con lo que hay', energia: -0.05, nota: 'La mezcla sale algo plana' } },
   { id: 'lluvia', texto: 'Dan lluvia para el sábado. La cola se va a mojar.',
     a: { texto: 'Alquilo carpa (150 €)', coste: 150, nota: 'Nadie se va de la cola' },
     b: { texto: 'Me la juego', publico: 0.85, nota: 'Un 15 % menos de público' } },
@@ -81,7 +82,13 @@ export function nuevasDecisiones(partida) {
   return { dj: null, cartel: null, impreso: false, entrada: 12, copa: 8, promo: 0, extra: 'nada', compras: {}, evento: { id: ev.id, opcion: null } };
 }
 
-export const djDe = (partida, d) => DJS[Math.min(2, partida.noche)].find(x => x.id === d.dj) || null;
+// el artista eres tú: tu tema cierra la noche. El tirón crece con las noches; el directo cuesta su equipo de sonido
+export function artistaDe(partida) {
+  const t = partida.tema, n = Math.min(2, partida.noche);
+  return { id: 'tu', nombre: t?.titulo || 'Tu tema', estilo: FAMILIA[t?.estilo] || 'techno', oyentes: 0,
+    cache: n === 1 ? 220 : 320, tiron: n === 1 ? 0.95 : 1.25, frase: '' };
+}
+export const djDe = (partida, d) => (d.dj === 'tu' ? artistaDe(partida) : DJS[Math.min(2, partida.noche)].find(x => x.id === d.dj) || null);
 export const cartelDe = d => CARTELES.find(c => c.id === d.cartel) || null;
 
 // gasto comprometido antes de abrir (lo que no depende de cuánta gente venga)
@@ -148,7 +155,7 @@ export function cerrarNoche(partida, d, puertas, actuacion, programa) {
     { t: `Entradas ${n - invitados} × ${d.entrada} €`, v: (n - invitados) * d.entrada },
     { t: `Barra ${copas} copas × ${d.copa} €`, v: copas * d.copa },
     { t: `Coste de las copas`, v: -copas * (op.costeCopa ?? COSTE_COPA) },
-    { t: `DJ ${dj.nombre}`, v: -dj.cache },
+    { t: dj.id === 'tu' ? 'Sonido en directo' : `DJ ${dj.nombre}`, v: -dj.cache },
     { t: `Cartel ${cartelDe(d)?.nombre || '—'}`, v: -(cartelDe(d)?.coste || 0) },
     { t: 'Personal y luz', v: -FIJO_NOCHE },
   ];

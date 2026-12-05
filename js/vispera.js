@@ -6,9 +6,11 @@ import { Superficie, Toques, textoAjustado, rect } from './ui.js';
 import { dibujarCartel, lienzoCartel, PROPORCION } from './carteles.js';
 import { eventoDe, opcionDe } from './economia.js';
 import { EstudioUI } from './estudio_ui.js';
+import { SesionUI } from './sesion_ui.js';
+import { nuevoTema } from './sesion.js';
 import { aditivoMR } from './luzmr.js';
-import { DJS, CARTELES, ENTRADAS, COPAS, PROMOS, EXTRAS, EFECTOS, nuevasDecisiones, djDe, cartelDe,
-  gastosPrevistos, estimarAsistencia, euros, miles, aciertoLuces } from './economia.js';
+import { CARTELES, ENTRADAS, COPAS, PROMOS, EXTRAS, EFECTOS, nuevasDecisiones, djDe, cartelDe,
+  gastosPrevistos, euros, aciertoLuces } from './economia.js';
 import { FOCOS, ENTRADAS as ENTRADAS_LUZ, PROGRAMA_BASE } from './luces.js';
 
 const PARTES = [['intro', 'Intro'], ['subida', 'Subida'], ['drop', 'Drop'], ['break', 'Break'], ['drop2', 'Drop final'], ['final', 'Final']];
@@ -25,7 +27,7 @@ export class Vispera {
     this.motor = motor; this.alAbrir = alAbrir; this.alSiguiente = alSiguiente;
     this.g = new THREE.Group(); padre.add(this.g);
     this.toques = new Toques();
-    this.pestana = 'oyentes';
+    this.pestana = 'tema';
     this.programa = copiaPrograma(PROGRAMA_BASE);
     this.mensajes = [];
     this.prueba = null;
@@ -50,6 +52,7 @@ export class Vispera {
 
     this.#portatil(); this.#hoja(); this.#telefono(); this.#impresora(); this.#billetes(); this.#focoPrueba();
     this.estudio = new EstudioUI(this); this.estudio.visible = false;
+    this.sesion = new SesionUI(this, this.estudio);
     // flecha que flota sobre lo siguiente que hay que tocar
     this.flecha = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.045, 16), new THREE.MeshBasicMaterial({ color: '#ffd23b', toneMapped: false }));
     this.flecha.rotation.x = Math.PI; this.g.add(this.flecha);
@@ -139,14 +142,17 @@ export class Vispera {
     this.partida = partida;
     if (this.recuerdo) { this.recuerdo.removeFromParent(); this.recuerdo = null; this.hojasImpresas = this.hojasImpresas.filter(h => h.parent); }
     this.d = nuevasDecisiones(partida);
-    this.pestana = 'oyentes';
+    this.pestana = 'tema';
+    // tu tema: el de la noche anterior se queda para editarlo (las partidas viejas traen su capa del estudio)
+    if (!partida.tema) { partida.tema = nuevoTema('techno', partida.estudio); delete partida.estudio; }
+    partida.tema.listo = false; partida.tema.paso = 0;
     this.cierre = null;
     for (const h of this.hojasImpresas) if (!h.userData.colgado) h.removeFromParent();
     this.hojasImpresas = this.hojasImpresas.filter(h => h.userData.colgado);
     const n = partida.noche;
     this.mensajes = n === 1
-      ? ['Te dejo la sala esta noche, a ver qué haces.', 'En el portátil eliges DJ, cartel y luces. En la hoja, los precios.', 'Y imprime el cartel, que sin cartel no viene ni el gato.']
-      : [comentarioTito(partida), `Esta semana tienes ${euros(partida.caja)} en caja. Ya puedes comprar láser y CO2.`, 'Ojo, que los DJs buenos han subido el caché.'];
+      ? ['Te dejo la sala esta noche. Y el último tema lo pones tú: tu tema cierra la noche.', 'En el portátil, «Tu tema»: te dejo una plantilla y vas paso a paso. Batería, base, melodía y estribillo.', 'Luego imprime el cartel, pon precios en la hoja y prepara las luces.']
+      : [comentarioTito(partida), `Esta semana tienes ${euros(partida.caja)} en caja. Ya puedes comprar láser y CO2.`, 'Tu tema de ayer sigue en el portátil. Mejóralo o haz otro: hoy cierra la noche grande.'];
     const ev = eventoDe(this.d);
     if (ev) this.mensajes.push('Una cosa más: ' + ev.texto.charAt(0).toLowerCase() + ev.texto.slice(1));
     this.repintar();
@@ -158,12 +164,26 @@ export class Vispera {
   get dj() { return this.partida && this.d ? djDe(this.partida, this.d) : null; }
   tecla(code) {
     const m = /^Digit([1-6])$/.exec(code);
-    if (m && this.pestana === 'estudio' && !this.cierre) { this.estudio.tocar(+m[1] - 1); return true; }
+    if (m && this.pestana === 'tema' && this.sesion.conEstudio && !this.cierre) { this.estudio.tocar(+m[1] - 1); return true; }
     return false;
+  }
+  // avisos del asistente de tu tema
+  temaListo() {
+    this.d.dj = 'tu';
+    this.#decir(this.d.impreso ? `«${this.partida.tema.titulo}» listo. Cuando quieras, abre puertas.` : `«${this.partida.tema.titulo}» listo. Ahora imprime el cartel.`);
+    this.repintar();
+  }
+  temaCambiado() {
+    if (this.d.dj === 'tu') { this.d.dj = null; this.#decir('Has tocado el tema: dale a «Tema listo» cuando acabes.'); }
+    this.repintar();
+  }
+  tituloCambiado() {
+    this.temaCambiado();
+    if (this.d.impreso) { this.d.impreso = false; this.d.cartel = null; this.#decir('Le has cambiado el nombre: hay que imprimir otro cartel.'); }
   }
 
   repintar() {
-    this.estudio.visible = this.pestana === 'estudio' && !this.cierre;
+    this.estudio.visible = this.pestana === 'tema' && this.sesion.conEstudio && !this.cierre;
     this.pantalla.pintar(c => this.#pintarPortatil(c));
     this.papel.pintar(c => this.#pintarHoja(c));
     this.movil.pintar(c => this.#pintarMovil(c));
@@ -184,7 +204,7 @@ export class Vispera {
     const s = this.pantalla, W = s.W, H = s.H;
     c.fillStyle = '#0d0e14'; c.fillRect(0, 0, W, H);
     // pestañas
-    const tabs = [['oyentes', 'Oyentes'], ['cartel', 'Cartel'], ['luces', 'Mesa de luces'], ['estudio', 'Estudio']];
+    const tabs = [['tema', 'Tu tema'], ['cartel', 'Cartel'], ['luces', 'Mesa de luces']];
     c.font = `600 36px ${SANS}`; c.textBaseline = 'middle';
     let x = 30;
     for (const [id, txt] of tabs) {
@@ -208,51 +228,16 @@ export class Vispera {
       c.fillText('Cuando quieras, sigue desde el teléfono.', W / 2, 450);
       c.textAlign = 'left'; return;
     }
-    if (this.pestana === 'oyentes') this.#pantallaOyentes(c, s);
+    if (this.pestana === 'tema') this.sesion.pintar(c, s);
     else if (this.pestana === 'cartel') this.#pantallaCartel(c, s);
-    else if (this.pestana === 'estudio') this.estudio.pintar(c, s);
     else this.#pantallaLuces(c, s);
-  }
-
-  #pantallaOyentes(c, s) {
-    const djs = DJS[Math.min(2, this.partida.noche)];
-    const w = (s.W - 60 - 40) / 3, y = 120, h = s.H - y - 30;
-    djs.forEach((dj, i) => {
-      const x = 30 + i * (w + 20), elegido = this.d.dj === dj.id;
-      c.fillStyle = elegido ? '#1f2a1f' : '#161821'; rect(c, x, y, w, h, 18); c.fill();
-      if (elegido) { c.strokeStyle = '#7dffb0'; c.lineWidth = 4; rect(c, x, y, w, h, 18); c.stroke(); }
-      // «foto»: un disco con sus iniciales
-      const cx = x + w / 2;
-      const grad = c.createLinearGradient(cx - 70, y + 30, cx + 70, y + 170);
-      grad.addColorStop(0, ['#ff2bd6', '#2b4cff', '#ffb02b'][i]); grad.addColorStop(1, '#1c1e28');
-      c.fillStyle = grad; c.beginPath(); c.arc(cx, y + 100, 70, 0, Math.PI * 2); c.fill();
-      c.fillStyle = '#fff'; c.font = `800 48px ${SANS}`; c.textAlign = 'center';
-      c.fillText(dj.nombre.split(' ').map(p => p[0]).join('').slice(0, 2), cx, y + 102);
-      c.font = `700 40px ${SANS}`; c.fillText(dj.nombre, cx, y + 210);
-      c.fillStyle = '#9aa1b2'; c.font = `500 30px ${SANS}`; c.fillText(ESTILO_TXT[dj.estilo], cx, y + 255);
-      c.fillStyle = '#eef0f5'; c.font = `700 34px ${SANS}`; c.fillText(`${miles(dj.oyentes)} oyentes/mes`, cx, y + 310);
-      c.fillStyle = '#ffd23b'; c.fillText(`Caché ${euros(dj.cache)}`, cx, y + 356);
-      c.fillStyle = '#9aa1b2'; c.font = `italic 500 27px ${SANS}`;
-      c.textAlign = 'left'; textoAjustado(c, dj.frase, x + 24, y + 405, w - 48, 34);
-      const est = estimarAsistencia(this.partida, { ...this.d, dj: dj.id });
-      c.fillStyle = '#7fb2ff'; c.font = `600 28px ${SANS}`; c.textAlign = 'center';
-      c.fillText(`Público estimado: ~${est}`, cx, y + h - 115);
-      c.fillStyle = elegido ? '#7dffb0' : '#eef0f5'; rect(c, x + 30, y + h - 85, w - 60, 62, 12); c.fill();
-      c.fillStyle = '#0d0e14'; c.font = `700 32px ${SANS}`; c.fillText(elegido ? 'Contratado ✓' : 'Contratar', cx, y + h - 54);
-      c.textAlign = 'left';
-      s.boton(x + 30, y + h - 85, w - 60, 62, () => {
-        this.d.dj = elegido ? null : dj.id;
-        if (this.d.impreso) { this.d.impreso = false; this.d.cartel = null; this.#decir('Has cambiado de DJ: hay que imprimir otro cartel.'); }
-        this.#tic(); this.repintar();
-      });
-    });
   }
 
   #pantallaCartel(c, s) {
     const dj = djDe(this.partida, this.d);
     if (!dj) {
       c.fillStyle = '#9aa1b2'; c.font = `500 40px ${SANS}`; c.textAlign = 'center';
-      c.fillText('Primero contrata a un DJ en Oyentes.', s.W / 2, s.H / 2); c.textAlign = 'left'; return;
+      c.fillText('Primero termina tu tema (pestaña «Tu tema», botón «Tema listo»).', s.W / 2, s.H / 2); c.textAlign = 'left'; return;
     }
     const th = 470, tw = th / PROPORCION, y = 125, gap = (s.W - 3 * tw) / 4;
     CARTELES.forEach((k, i) => {
@@ -418,7 +403,7 @@ export class Vispera {
         });
       });
     }
-    const pasos = [[!!this.d.dj, 'DJ contratado'], [!!this.d.impreso, 'Cartel impreso'],
+    const pasos = [[!!this.d.dj, 'Tu tema listo'], [!!this.d.impreso, 'Cartel impreso'],
       ...(ev ? [[!!this.d.evento.opcion, 'Imprevisto resuelto']] : []),
       [gastosPrevistos(this.partida, this.d) <= this.partida.caja, 'Las cuentas cuadran']];
     c.font = `600 28px ${SANS}`;
@@ -430,11 +415,11 @@ export class Vispera {
     c.fillStyle = ok ? '#062b14' : '#8696a0'; c.font = `800 40px ${SANS}`; c.textAlign = 'center';
     c.fillText('ABRIR PUERTAS', W / 2, by + 58);
     if (!ok) {
-      const falta = !this.d.dj ? 'Falta contratar DJ' : !this.d.impreso ? 'Falta imprimir el cartel' : pendiente ? 'Contesta a Tito' : 'No llega el dinero';
+      const falta = !this.d.dj ? 'Falta terminar tu tema' : !this.d.impreso ? 'Falta imprimir el cartel' : pendiente ? 'Contesta a Tito' : 'No llega el dinero';
       c.font = `500 24px ${SANS}`; c.fillText(falta, W / 2, by + 96);
     }
     c.textAlign = 'left';
-    s.boton(bx, by, bw, bh, () => { this.#tic(); this.estudio.parar(); this.alAbrir?.(this.d, this.programa); }, { activo: ok });
+    s.boton(bx, by, bw, bh, () => { this.#tic(); this.estudio.parar(); this.sesion.parar(); this.alAbrir?.(this.d, this.programa); }, { activo: ok });
   }
 
   #decir(m) { this.mensajes.push(m); this.motor.tic?.(1400); }
@@ -496,10 +481,10 @@ export class Vispera {
   }
 
   // ---------- por fotograma ----------
-  // qué falta: 'oyentes' (DJ), 'cartel' (imprimir), 'telefono' (abrir o seguir)
+  // qué falta: 'tema' (tu tema), 'cartel' (imprimir), 'telefono' (abrir o seguir)
   #pasoPendiente() {
     if (!this.partida || this.cierre) return this.cierre ? 'telefono' : null;
-    if (!this.d.dj) return 'oyentes';
+    if (!this.d.dj) return 'tema';
     if (!this.d.impreso) return 'cartel';
     return 'telefono';
   }
@@ -507,6 +492,7 @@ export class Vispera {
   paso(dt, puntas) {
     this.toques.paso(puntas, dt);
     this.estudio.paso();
+    this.sesion.pasoAudio();
     this.estudio.pasoMicro(this.tLuz || 0);
     this.reloj = (this.reloj || 0) + dt;
     const pend = this.#pasoPendiente();

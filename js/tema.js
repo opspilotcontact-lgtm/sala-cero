@@ -59,10 +59,13 @@ export const PROGRESIONES = {
   em: [[40, 'm'], [40, 'm'], [36, 'M'], [38, 'M']],         // Mi m · Do · Re
 };
 
-export function crearTema({ titulo, estilo = 'techno', tono = 'am', variante = 0 }) {
-  const bpm = ESTILOS[estilo].bpm, beat = 60 / bpm, paso = beat / 4;
+export function crearTema({ titulo, estilo = 'techno', tono = 'am', variante = 0, bpm = ESTILOS[estilo].bpm, largos = null }) {
+  const beat = 60 / bpm, paso = beat / 4;
   let acum = 0;
-  const secciones = ESTRUCTURA.map(s => { const r = { ...s, inicio: acum, fin: acum + s.compases * 16 }; acum = r.fin; return r; });
+  const secciones = ESTRUCTURA.map(s0 => {
+    const s = largos?.[s0.id] ? { ...s0, compases: largos[s0.id] } : s0;
+    const r = { ...s, inicio: acum, fin: acum + s.compases * 16 }; acum = r.fin; return r;
+  });
   const prog = PROGRESIONES[tono].map(([r, t]) => ({ bajo: nota(r - 12), acorde: acorde(r + 12, t), arp: acorde(r + 24, t), raiz: r + 12, menor: t === 'm' }));
   const tema = {
     titulo, estilo, variante, estiloNombre: ESTILOS[estilo].nombre, bpm, beat, paso, secciones, total: acum, prog,
@@ -162,7 +165,7 @@ export class Base {
   programar(margen = 0.18) {
     if (this.t0 === null) return;
     const T = this.tema, hasta = this.m.ahora + margen;
-    while (this.sig < T.total && this.t0 + this.sig * T.paso < hasta) {
+    while (this.sig < (this.limite ?? T.total) && this.t0 + this.sig * T.paso < hasta) {
       this.#paso(this.sig, this.t0 + this.sig * T.paso);
       this.sig++;
     }
@@ -185,7 +188,10 @@ export class Base {
     else if (s.id === 'drop') corte = 950;
     else if (s.id === 'drop2') corte = 1450;
     else if (s.id === 'final' && c < 6) corte = 800 * (1 - avance) + 200;
-    const capa = T.capa, propio = capa && bajoActivo(capa) && drop;
+    // tu tema: el bajo suena donde lo pusiste en la mezcla
+    const mz = T.mezcla;
+    if (mz) corte = !mz.bajo[s.id] ? 0 : corte || (s.id === 'break' ? 600 : s.id === 'intro' ? 320 : 500);
+    const capa = T.capa, propio = capa && bajoActivo(capa) && (mz ? true : drop);
     if (corte && propio) { if (capa.bajo[i]) m.bajo(t, ch.bajo * (capa.bajo[i] === 2 ? 2 : 1), T.paso * 1.4, corte * 1.1, DUROS.has(est)); }
     else if (corte) {
       if (est === 'house') { if (sub === 2 || (drop && i === 7)) m.bajo(t, ch.bajo * (i === 7 ? 2 : 1), T.paso * 1.6, corte * 0.8); }
@@ -215,7 +221,7 @@ export class Base {
     }
 
     // acordes
-    if (drop) {
+    if (mz ? mz.acordes[s.id] : drop) {
       if (est === 'house') { if (i === 2 || i === 6 || i === 10 || i === 14) m.organo(t, ch.acorde, T.paso * 1.5); }
       else if (est === 'hard') { if (i === 0 && c % 2 === 0) m.stab(t, ch.acorde, 4200); }
       else if (est === 'industrial') {
@@ -249,21 +255,31 @@ export class Base {
     }
 
     // tu capa del estudio: en los drops, en la segunda mitad de la subida y al principio del final
-    if (capa && capa.riff[i] >= 0 && suenaCapa(capa, s.id, c)) {
+    if (capa && capa.riff[i] >= 0 && (mz ? mz.melodia[s.id] : suenaCapa(capa, s.id, c))) {
       const vol = s.id === 'subida' || s.id === 'intro' ? 0.6 : 1;
       m.instrumento(capa.instrumento, t, frecuenciaRiff(capa, capa.riff[i], ch), T.paso * duracionPasos(capa.riff, i) * 0.95,
         { brillo: capa.brillo, dist: capa.dist, eco: Math.round(capa.eco * vol), sala: capa.sala, reves: capa.reves });
     }
 
-    // colchón en la intro y en el break
-    if ((s.id === 'intro' && c < 4 || s.id === 'break') && i === 0 && c % 2 === 0) m.pad(t, ch.acorde, T.beat * 8);
-    if (s.id === 'break' && c >= 4 && (i === 6 || i === 14)) m.stab(t, ch.acorde, 900 + 2000 * (c - 4) / 4);
+    // tu estribillo: un segundo riff (por defecto, synth abierto) donde lo pongas
+    const capaB = T.capaB;
+    if (mz && capaB && capaB.riff[i] >= 0 && mz.estribillo[s.id]) {
+      m.instrumento(capaB.instrumento, t, frecuenciaRiff(capaB, capaB.riff[i], ch), T.paso * duracionPasos(capaB.riff, i) * 0.95,
+        { brillo: capaB.brillo, dist: capaB.dist, eco: capaB.eco, sala: capaB.sala, reves: capaB.reves });
+    }
 
-    // subidas de ruido antes de cada drop
-    if ((s.id === 'subida' || s.id === 'break') && c === 4 && i === 0) m.riser(t, T.beat * 16);
+    // colchón en la intro y en el break
+    const colchon = mz ? mz.pad[s.id] : (s.id === 'intro' && c < 4 || s.id === 'break');
+    if (colchon && i === 0 && c % 2 === 0) m.pad(t, ch.acorde, T.beat * 8);
+    const cb = s.compases - 4;                                       // los últimos 4 compases de la parte
+    if (s.id === 'break' && c >= cb && (i === 6 || i === 14) && (!mz || mz.acordes.break || mz.pad.break)) m.stab(t, ch.acorde, 900 + 2000 * (c - cb) / 4);
+
+    // subidas de ruido antes de cada drop (4 compases antes)
+    if ((s.id === 'subida' || s.id === 'break') && c === Math.max(0, cb) && i === 0) m.riser(t, T.beat * 4 * Math.min(4, s.compases));
 
     // arpegio en el drop final (en hard, a semicorcheas completas)
-    if (s.id === 'drop2' && !['industrial', 'acid', 'schranz', 'melodico', 'breaks'].includes(est) && (est === 'hard' || sub !== 1)) m.arp(t, ch.arp[(i * 2 + compas) % 3] * (i % 8 < 4 ? 1 : 2));
+    const arp = mz ? mz.arp[s.id] : s.id === 'drop2' && !['industrial', 'acid', 'schranz', 'melodico', 'breaks'].includes(est);
+    if (arp && (est === 'hard' || sub !== 1)) m.arp(t, ch.arp[(i * 2 + compas) % 3] * (i % 8 < 4 ? 1 : 2));
   }
 }
 

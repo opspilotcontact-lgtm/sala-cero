@@ -13,7 +13,8 @@ import { Panel } from './panel.js';
 import { Luces, PROGRAMA_BASE } from './luces.js';
 import { Vispera } from './vispera.js';
 import { Climax } from './climax.js';
-import { capaActiva } from './estudio.js';
+import { temaPropio } from './sesion.js';
+import { Revelado } from './revelado.js';
 import { LuzMR } from './luzmr.js';
 import { FxSala } from './fx.js';
 import { nuevaPartida, abrirPuertas, cerrarNoche, aplicarCierre } from './economia.js';
@@ -45,6 +46,7 @@ const motor = new Motor();
 const sala = new Sala(mundo);
 const climax = new Climax(sala.g);
 const fx = new FxSala(sala.g);
+const revelado = new Revelado(sala.g);
 const bateria = new Bateria(mundo, motor, alGolpe);
 const guia = new Guia(bateria);
 bateria.variante = (pieza, t) => J.estado === 'tocando' ? guia.variante(pieza, t) : pieza;
@@ -109,9 +111,9 @@ function abrirLaNoche(decisiones, programa) {
   J.decisiones = JSON.parse(JSON.stringify(decisiones));
   J.programa = JSON.parse(JSON.stringify(programa));
   J.puertas = abrirPuertas(J.partida, J.decisiones);
-  J.temas = setlist(J.puertas.estilo, J.partida.noche);
-  // tu capa del estudio suena en todos los temas de la noche (y la sala lo agradece)
-  if (capaActiva(J.partida.estudio)) { for (const t of J.temas) t.capa = J.partida.estudio; J.puertas.energiaInicial += 0.04; }
+  // la sala calienta con temas de tu familia de estilo y tu tema cierra la noche (en la noche 2, el del techo)
+  const calientan = setlist(J.puertas.estilo, J.partida.noche).slice(0, J.partida.noche === 1 ? 1 : 2);
+  J.temas = [...calientan, temaPropio(J.partida.tema)];
   luces.programa = J.programa; luces.inv = J.puertas.inventario;
   sala.configurar({ asistencia: J.puertas.asistencia, humo: !!J.puertas.inventario.humo, cartel: vispera.cartelTextura, pantallas: !!J.puertas.inventario.pantallas });
   climax.reiniciar(); fx.reiniciar(); J.climaxVisto = null;
@@ -169,16 +171,18 @@ function empezarTema() {
   // el último tema de la noche 2 es el del techo
   J.climax = J.partida.noche === 2 && J.iTema === J.temas.length - 1;
   climax.reiniciar(); climax.activo = J.climax;
+  revelado.mostrar(tema.propio ? tema : null);
   base.empezar(tema, t0);
   // primer tema de la noche 1: ventanas más anchas y pistas en el panel
   J.tutorial = !J.demo && J.partida.noche === 1 && J.iTema === 0;
   const dif = DIFICULTADES[J.dificultad];
-  guia.cargar({ ...tema, notas: notasDificultad(tema, J.demo ? 'normal' : J.dificultad) }, t0, J.desfase,
+  // tu tema se toca tal cual lo escribiste (la dificultad solo cambia lo estricto del juicio)
+  guia.cargar({ ...tema, notas: tema.propio ? tema.notas : notasDificultad(tema, J.demo ? 'normal' : J.dificultad) }, t0, J.desfase,
     J.tutorial ? { ventana: Math.max(0.18, dif.ventana), perfecto: Math.max(0.065, dif.perfecto) } : { ventana: dif.ventana, perfecto: dif.perfecto });
   J.estado = 'tocando';
 }
 function terminarTema() {
-  base.detener();
+  base.detener(); revelado.mostrar(null);
   const s = guia.stats;
   const r = { titulo: J.tema.titulo, estilo: J.tema.estiloNombre, precision: guia.precision, rachaMax: s.rachaMax, perfectos: s.perfectos, bien: s.bien, fallos: s.fallos, rellenos: s.rellenos };
   r.estrellas = estrellas(r.precision);
@@ -518,6 +522,9 @@ function paso(dt, frame) {
     sala.brazos += (objetivo - sala.brazos) * Math.min(1, dt * 2);
     climax.paso({ t: reloj.elapsedTime, fase, colA: luces.colA, colB: luces.colB, haces: Math.max(0.4, luces.beam) }, dt);
     sala.paso({ t: reloj.elapsedTime, fase, energia: J.energia, activo, luz: luces, golpe: J.golpe, flash: J.flash }, dt);
+    if (J.estado === 'tocando' && J.tema?.propio) revelado.paso(pOido);
+    else if (J.estado === 'listo' && J.temas[J.iTema]?.propio) { if (revelado.tema !== J.temas[J.iTema]) revelado.mostrar(J.temas[J.iTema]); revelado.paso(-1); }
+    else if (revelado.tema) revelado.mostrar(null);
     fx.paso({ t: reloj.elapsedTime, dt, fase, seccion: seccion?.id, energia: J.energia, activo, colA: luces.colA, colB: luces.colB,
       humo: !!J.puertas?.inventario?.humo, gente: sala.gente, n: sala.publico.count });
     dibujarPanel(seccion);
@@ -541,7 +548,7 @@ function dibujarPanel(seccion) {
         break;
       }
       e.texto = (J.mensaje ? J.mensaje + '\n' : '') +
-        `${J.puertas.asistencia} personas en la sala · tema ${J.iTema + 1} de ${J.temas.length}\n«${T.titulo}» · ${T.estiloNombre} ${T.bpm} BPM · ${DIFICULTADES[J.dificultad].nombre}\nGolpea el CRASH para empezar.\n` +
+        `${J.puertas.asistencia} personas en la sala · tema ${J.iTema + 1} de ${J.temas.length}\n${T.propio ? 'TU TEMA: ' : ''}«${T.titulo}» · ${T.estiloNombre} ${T.bpm} BPM · ${DIFICULTADES[J.dificultad].nombre}\nGolpea el CRASH para empezar.\n` +
         `${renderer.xr.isPresenting ? 'A recoloca la batería · ' : ''}${teclaRecal()} recalibra.`;
       break;
     }
@@ -580,7 +587,7 @@ function espejoHTML(t) {
 }
 
 // ganchos para pruebas desde la consola
-window.__sala = { fx, J, motor, guia, bateria, base, luces, vispera, sala, climax, camera, empezarTema, empezarCalibracion, guardarDesfase, terminarTema, amanecer, abrirLaNoche };
+window.__sala = { fx, revelado, J, motor, guia, bateria, base, luces, vispera, sala, climax, camera, empezarTema, empezarCalibracion, guardarDesfase, terminarTema, amanecer, abrirLaNoche };
 
 // pistas del primer tema: qué entra en cada momento
 function pistaTutorial() {
