@@ -22,6 +22,10 @@
   #estado { position: fixed; left: 14px; right: 14px; top: 14px; padding: 10px 14px; background: rgba(8,8,14,.7); border: 1px solid var(--linea); font-size: 14px; z-index: 3; white-space: pre-line; }
   #teclas { position: fixed; left: 14px; bottom: 14px; padding: 10px 14px; background: rgba(8,8,14,.7); border: 1px solid var(--linea); font-size: 13px; color: var(--suave); z-index: 3; }
   #teclas b { color: var(--tinta); }
+  #opciones { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 8px; margin: 0 0 22px; font-size: 14px; color: var(--suave); }
+  #opciones button { padding: 7px 12px; margin: 0; font-size: 14px; }
+  #opciones button[aria-pressed="true"] { background: var(--acento); color: #0b0b10; border-color: var(--acento); }
+  #opciones .partida { flex-basis: 100%; display: flex; align-items: center; gap: 10px; }
   #aviso { position: fixed; left: 50%; bottom: 70px; transform: translateX(-50%); padding: 10px 16px; background: #2a0d16; border: 1px solid #ff6b6b; z-index: 8; }
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/","iwer":"https://cdn.jsdelivr.net/npm/iwer@2.8.0/build/iwer.module.min.js","@iwer/devui":"https://cdn.jsdelivr.net/npm/@iwer/devui@2.8.0/build/iwer-devui.module.min.js","@iwer/sem":"https://cdn.jsdelivr.net/npm/@iwer/sem@2.8.0/build/es-min/index.min.js"}}</script>
@@ -33,6 +37,13 @@
   <div>
     <h1>Sala Cero</h1>
     <p>La víspera preparas la fiesta sobre tu mesa real: DJ, cartel, luces y precios, tocando el portátil y la hoja con la punta de la baqueta. Esa noche tocas la batería en la sala: los mandos son las baquetas y el gatillo es el bombo. Al amanecer, la impresora te saca la caja.</p>
+    <div id="opciones">
+      <span>Dificultad</span>
+      <button class="sec dif" data-dif="facil">Fácil</button>
+      <button class="sec dif" data-dif="normal">Normal</button>
+      <button class="sec dif" data-dif="dificil">Difícil</button>
+      <span class="partida"><span id="txtPartida"></span><button id="btnReset" class="sec">Empezar de cero</button></span>
+    </div>
     <button id="btnRM" disabled>Entrar (realidad mixta)</button>
     <button id="btnVR" class="sec" disabled>Solo VR</button>
     <button id="btnPC" class="sec">Probar en el PC</button>

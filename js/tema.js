@@ -19,7 +19,16 @@ export const ESTILOS = {
   industrial: { nombre: 'Industrial', bpm: 150 },
   acid: { nombre: 'Hard acid', bpm: 148 },
   schranz: { nombre: 'Schranz', bpm: 156 },
+  melodico: { nombre: 'Techno melódico', bpm: 124 },
+  breaks: { nombre: 'Breaks', bpm: 132 },
 };
+// breaks: bombo partido (no a negras) · posiciones dentro del compás
+const BOMBO_BREAKS = c => (c % 2 === 1 ? [0, 6, 10] : [0, 10]);
+// melódico: una melodía de 16 pasos por tema (índice sobre el arpegio del acorde; -1 = silencio)
+function melodia(semilla) {
+  const r = azar(semilla), pasos = [0, 3, 6, 8, 11, 14];
+  return Array.from({ length: 16 }, (_, i) => (pasos.includes(i) ? Math.floor(r() * 4) : -1));
+}
 // la familia dura comparte rellenos de toms a semicorcheas
 const DUROS = new Set(['hard', 'industrial', 'acid', 'schranz']);
 
@@ -61,6 +70,7 @@ export function crearTema({ titulo, estilo = 'techno', tono = 'am', variante = 0
     seccionEn(p) { for (const s of secciones) if (p < s.fin) return s; return secciones[secciones.length - 1]; },
   };
   if (estilo === 'acid') tema.acid = patronAcid(titulo + tono);
+  if (estilo === 'melodico') tema.melodia = melodia(titulo + tono);
   tema.notas = generarNotas(tema);
   return tema;
 }
@@ -83,6 +93,16 @@ function generarNotas(tema) {
           if (c >= 4) for (let t = 0; t < 4; t++) nota(b + t * 4 + 2, 'charles');
           break;
         case 'subida': case 'drop': case 'drop2':
+          if (est === 'breaks' && s.id !== 'subida' && !relleno) {
+            // breakbeat: bombo partido, caja en 2 y 4 con fantasma, charles a corcheas salteadas
+            for (const k of BOMBO_BREAKS(c)) nota(b + k, 'bombo');
+            nota(b + 4, 'caja'); nota(b + 12, 'caja');
+            if (c % 4 === 3) nota(b + 15, 'caja');
+            for (const k of [2, 8, 14]) nota(b + k, platillo);
+            if (c % 4 === 0 && s.id !== 'subida') nota(b, 'crash');
+            if (s.id === 'drop2' && c % 2 === 1) nota(b + 7, 'charles');
+            break;
+          }
           for (let t = 0; t < 4; t++) nota(b + t * 4, 'bombo');
           if (c % 4 === 0 && s.id !== 'subida') nota(b, 'crash');       // el primero es el «golpe de luz»
           if (relleno) {
@@ -102,6 +122,11 @@ function generarNotas(tema) {
             if (est === 'industrial' && drop) {
               if (c % 2 === 1) { nota(b + 7, 'charles'); nota(b + 15, 'charles'); }
               if (c % 4 === 3) { nota(b + 13, 'tom1'); nota(b + 14, 'tom2'); }
+            }
+            // melódico: charles a semicorchea antes del compás y tom de respuesta al final de cada frase
+            if (est === 'melodico' && drop) {
+              if (c % 2 === 1) nota(b + 15, 'charles');
+              if (c % 4 === 3) nota(b + 14, 'tom2');
             }
             // acid: semicorchea de charles antes de cada tiempo par
             if (est === 'acid' && drop) { nota(b + 7, 'charles'); nota(b + 15, 'charles'); }
@@ -150,7 +175,8 @@ export class Base {
     const avance = (p - s.inicio) / (s.fin - s.inicio);
     const drop = s.id === 'drop' || s.id === 'drop2';
 
-    if (s.id !== 'break' && sub === 0 && !(s.id === 'final' && c >= 6)) m.duck(t, T.beat);
+    const partido = est === 'breaks' && drop;
+    if (partido ? BOMBO_BREAKS(c).includes(i) : s.id !== 'break' && sub === 0 && !(s.id === 'final' && c >= 6)) m.duck(t, T.beat);
 
     // bajo
     let corte = 0;
@@ -164,6 +190,11 @@ export class Base {
     else if (corte) {
       if (est === 'house') { if (sub === 2 || (drop && i === 7)) m.bajo(t, ch.bajo * (i === 7 ? 2 : 1), T.paso * 1.6, corte * 0.8); }
       else if (est === 'hard') { if (sub !== 0) m.bajo(t, ch.bajo, T.paso * 0.7, corte * 1.2, true); }    // retumbe
+      else if (est === 'melodico') { if (drop ? sub !== 0 : sub === 2) m.bajo(t, ch.bajo, T.paso * 0.8, corte * 0.85); }   // rodante y suave
+      else if (est === 'breaks') {
+        // bajo largo que dialoga con el bombo partido
+        if (drop ? [0, 3, 10, 13].includes(i) : sub === 2) m.bajo(t, ch.bajo * (i === 13 ? 2 : 1), T.paso * (drop ? 2.6 : 1.4), corte * 1.1);
+      }
       else if (est === 'industrial') { if (sub !== 0) m.rumble(t, ch.bajo, T.paso * 0.85, corte); }
       else if (est === 'schranz') { if (sub >= 2) m.rumble(t, ch.bajo * (sub === 3 && drop ? 2 : 1), T.paso * 0.7, corte * 1.3); }  // galope
       else if (est === 'acid') {
@@ -199,6 +230,21 @@ export class Base {
         if (s.id === 'drop2' && i === 12 && c % 2 === 1) m.estallido(t, T.beat * 0.8);
       }
       else if (est === 'acid') { if (s.id === 'drop2' && i === 0 && c % 4 === 0) m.stabDuro(t, ch.acorde, 3600); }
+      else if (est === 'melodico') {
+        // colchón abierto y arpegio en corcheas; en el drop final entra la melodía principal
+        if (i === 0 && c % 2 === 0) m.pad(t, ch.acorde, T.beat * 8);
+        if (sub === 0 || sub === 2) m.arp(t, ch.arp[[0, 1, 2, 1, 0, 2, 1, 2][i / 2]] * (c % 2 ? 2 : 1));
+        const n = T.melodia[i];
+        if (s.id === 'drop2' && n >= 0) {
+          const f = n === 3 ? ch.arp[0] * 2 : ch.arp[n];
+          m.instrumento('synth', t, f, T.paso * 2.6, { brillo: 1, dist: 0, eco: 2, sala: 2 });
+        }
+      }
+      else if (est === 'breaks') {
+        // stab de rave y, en el drop final, el piano de rave sobre el bombo partido
+        if (i === 6 || i === 14) m.stab(t, ch.acorde, s.id === 'drop2' ? 3600 : 2800);
+        if (s.id === 'drop2' && [0, 3, 10].includes(i)) for (const f of ch.acorde) m.instrumento('piano', t, f * 2, T.paso * 2.5, { brillo: 2, dist: 0, eco: 1, sala: 1 });
+      }
       else if (i === 6 || i === 14 || (s.id === 'drop2' && i === 10)) m.stab(t, ch.acorde, s.id === 'drop2' ? 3400 : 2400);
     }
 
@@ -217,7 +263,7 @@ export class Base {
     if ((s.id === 'subida' || s.id === 'break') && c === 4 && i === 0) m.riser(t, T.beat * 16);
 
     // arpegio en el drop final (en hard, a semicorcheas completas)
-    if (s.id === 'drop2' && !['industrial', 'acid', 'schranz'].includes(est) && (est === 'hard' || sub !== 1)) m.arp(t, ch.arp[(i * 2 + compas) % 3] * (i % 8 < 4 ? 1 : 2));
+    if (s.id === 'drop2' && !['industrial', 'acid', 'schranz', 'melodico', 'breaks'].includes(est) && (est === 'hard' || sub !== 1)) m.arp(t, ch.arp[(i * 2 + compas) % 3] * (i % 8 < 4 ? 1 : 2));
   }
 }
 
@@ -235,15 +281,17 @@ export function setlist(estilo = 'techno', noche = 1) {
       crearTema({ titulo: 'Techo', estilo: 'industrial', tono: 'fm', variante: 1 }),
     ];
   }
+  // techno se cruza con el melódico; house con los breaks
+  const primo = estilo === 'house' ? 'breaks' : 'melodico';
   if (noche === 1) return [
     crearTema({ titulo: 'Apertura', estilo, tono: tonos[0] }),
-    crearTema({ titulo: 'Bombo Cero', estilo, tono: tonos[1], variante: 1 }),
+    crearTema({ titulo: 'Bombo Cero', estilo: primo, tono: tonos[1], variante: 1 }),
   ];
   // noche 2: calentar, el CO2 y el techo
   const otro = ['am', 'dm', 'fm', 'em'].find(t => !tonos.includes(t));
   return [
     crearTema({ titulo: 'Lleno', estilo, tono: tonos[1] }),
-    crearTema({ titulo: 'Hielo', estilo, tono: otro, variante: 1 }),
+    crearTema({ titulo: 'Hielo', estilo: primo, tono: otro, variante: 1 }),
     crearTema({ titulo: 'Techo', estilo, tono: tonos[0], variante: 1 }),
   ];
 }
@@ -255,5 +303,7 @@ export function setlistDura() {
     crearTema({ titulo: 'Industrial', estilo: 'industrial', tono: 'fm', variante: 1 }),
     crearTema({ titulo: 'Acid', estilo: 'acid', tono: 'am', variante: 1 }),
     crearTema({ titulo: 'Schranz', estilo: 'schranz', tono: 'em', variante: 1 }),
+    crearTema({ titulo: 'Melódico', estilo: 'melodico', tono: 'fm', variante: 1 }),
+    crearTema({ titulo: 'Breaks', estilo: 'breaks', tono: 'dm', variante: 1 }),
   ];
 }

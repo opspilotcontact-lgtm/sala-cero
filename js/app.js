@@ -15,7 +15,9 @@ import { Vispera } from './vispera.js';
 import { Climax } from './climax.js';
 import { capaActiva } from './estudio.js';
 import { LuzMR } from './luzmr.js';
+import { FxSala } from './fx.js';
 import { nuevaPartida, abrirPuertas, cerrarNoche, aplicarCierre } from './economia.js';
+import { DIFICULTADES, dificultadGuardada, guardarDificultad, notasDificultad, estrellas, textoEstrellas, apuntarRecord } from './puntos.js';
 
 const $ = id => document.getElementById(id);
 const CLAVE_DESFASE = 'salacero.desfase';
@@ -42,6 +44,7 @@ const mundo = new THREE.Group(); scene.add(mundo);       // la sala + el kit
 const motor = new Motor();
 const sala = new Sala(mundo);
 const climax = new Climax(sala.g);
+const fx = new FxSala(sala.g);
 const bateria = new Bateria(mundo, motor, alGolpe);
 const guia = new Guia(bateria);
 bateria.variante = (pieza, t) => J.estado === 'tocando' ? guia.variante(pieza, t) : pieza;
@@ -64,7 +67,7 @@ const J = {
   energia: 0.4, energiaSuma: 0, energiaN: 0, subidon: 0,
   golpe: 0, flash: 0, subidonDisparado: null, dropFinal: false,
   cal: null, mensaje: '', juicio: null, golpeLuz: new Set(),
-  resultados: [], hasta: 0, trans: null,
+  resultados: [], hasta: 0, trans: null, dificultad: dificultadGuardada(),
 };
 // portada: la sala de fondo
 escritorio.visible = false; scene.background = FONDO_SALA; scene.fog = NIEBLA;
@@ -111,7 +114,7 @@ function abrirLaNoche(decisiones, programa) {
   if (capaActiva(J.partida.estudio)) { for (const t of J.temas) t.capa = J.partida.estudio; J.puertas.energiaInicial += 0.04; }
   luces.programa = J.programa; luces.inv = J.puertas.inventario;
   sala.configurar({ asistencia: J.puertas.asistencia, humo: !!J.puertas.inventario.humo, cartel: vispera.cartelTextura, pantallas: !!J.puertas.inventario.pantallas });
-  climax.reiniciar(); J.climaxVisto = null;
+  climax.reiniciar(); fx.reiniciar(); J.climaxVisto = null;
   J.iTema = 0; J.resultados = []; J.energia = J.puertas.energiaInicial; J.energiaSuma = 0; J.energiaN = 0;
   // la noche llama: 2,4 s de luces locas en tu habitación y el bombo tras la puerta; luego el fundido
   J.estado = 'llamada'; vispera.fiesta = { t: 0 };
@@ -129,8 +132,10 @@ function fundir(color, alMedio, alFinal, sube = 1.2) {
   fundido.material.color.set(color);
   J.estado = 'transicion'; J.trans = { t: 0, cambiado: false, alMedio, alFinal, sube, entrada: !!J.entrando }; J.entrando = false;
 }
+// partida nueva conservando tu capa del estudio (es trabajo tuyo, no de la partida)
+function partidaNueva() { const p = nuevaPartida(); if (J.partida?.estudio) p.estudio = J.partida.estudio; return p; }
 function siguienteVispera() {
-  if (J.partida.noche > 2) { J.partida = nuevaPartida(); guardarPartida(); }
+  if (J.partida.noche > 2) { J.partida = partidaNueva(); guardarPartida(); }
   empezarVispera();
 }
 
@@ -167,13 +172,18 @@ function empezarTema() {
   base.empezar(tema, t0);
   // primer tema de la noche 1: ventanas más anchas y pistas en el panel
   J.tutorial = !J.demo && J.partida.noche === 1 && J.iTema === 0;
-  guia.cargar(tema, t0, J.desfase, J.tutorial ? { ventana: 0.18, perfecto: 0.065 } : {});
+  const dif = DIFICULTADES[J.dificultad];
+  guia.cargar({ ...tema, notas: notasDificultad(tema, J.demo ? 'normal' : J.dificultad) }, t0, J.desfase,
+    J.tutorial ? { ventana: Math.max(0.18, dif.ventana), perfecto: Math.max(0.065, dif.perfecto) } : { ventana: dif.ventana, perfecto: dif.perfecto });
   J.estado = 'tocando';
 }
 function terminarTema() {
   base.detener();
   const s = guia.stats;
-  J.resultados.push({ titulo: J.tema.titulo, precision: guia.precision, rachaMax: s.rachaMax, perfectos: s.perfectos, bien: s.bien, fallos: s.fallos, rellenos: s.rellenos });
+  const r = { titulo: J.tema.titulo, estilo: J.tema.estiloNombre, precision: guia.precision, rachaMax: s.rachaMax, perfectos: s.perfectos, bien: s.bien, fallos: s.fallos, rellenos: s.rellenos };
+  r.estrellas = estrellas(r.precision);
+  if (!J.demo) Object.assign(r, apuntarRecord(J.tema, J.dificultad, r));
+  J.resultados.push(r);
   motor.aplauso(motor.ahora + 0.1, 5, (0.4 + 0.8 * guia.precision) * (0.4 + 0.6 * J.puertas.asistencia / 150));
   J.iTema++; J.tema = null;
   if (J.demo) { J.iTema %= J.temas.length; J.estado = 'entreTemas'; J.hasta = motor.ahora + 3; return; }
@@ -191,6 +201,8 @@ function amanecer() {
   const precision = J.resultados.reduce((a, r) => a + r.precision, 0) / Math.max(1, J.resultados.length);
   const energiaMedia = J.energiaN ? J.energiaSuma / J.energiaN : J.energia;
   const cierre = cerrarNoche(J.partida, J.decisiones, J.puertas, { precision, energiaMedia }, J.programa);
+  cierre.temas = J.resultados.map(r => ({ titulo: r.titulo, estrellas: r.estrellas, nuevo: r.nuevo }));
+  cierre.dificultad = DIFICULTADES[J.dificultad].nombre;
   aplicarCierre(J.partida, J.decisiones, cierre);
   guardarPartida();
   J.estado = 'amanecer';
@@ -216,6 +228,7 @@ function alGolpe(pieza, vel, t) {
   if (pieza === 'crash' && r.nota) {
     const s = J.tema.seccionEn(r.nota.paso);
     if ((s.id === 'drop' || s.id === 'drop2') && r.nota.paso === s.inicio && !J.golpeLuz.has(s.id)) { J.golpeLuz.add(s.id); J.golpe = 1; }
+    else if (s.id === 'drop' || s.id === 'drop2') fx.blinder(0.55);         // cada crash acertado en un drop: blinders
   }
   J.energia = Math.min(1, J.energia); J.subidon = Math.min(1, J.subidon);
 }
@@ -257,7 +270,7 @@ btnRM.addEventListener('click', () => entrarXR('ar'));
 btnVR.addEventListener('click', () => entrarXR('vr'));
 // ?demo: escuchar los estilos duros seguidos con un batería automático
 const DEMO = new URLSearchParams(location.search).has('demo');
-if (DEMO) btnPC.textContent = 'Escuchar los estilos duros';
+if (DEMO) btnPC.textContent = 'Escuchar los estilos';
 function empezarDemo() {
   J.demo = true; J.desfase = 0;
   J.puertas = { asistencia: 150, inventario: { humo: true, laser: true, co2: true, pantallas: true }, energiaInicial: 0.6, estilo: 'hard' };
@@ -265,7 +278,7 @@ function empezarDemo() {
   J.programa = JSON.parse(JSON.stringify(PROGRAMA_BASE));
   for (const id of ['drop', 'drop2']) J.programa[id].foco = 'laser';
   luces.programa = J.programa; luces.inv = J.puertas.inventario;
-  sala.configurar({ asistencia: 150, humo: true, pantallas: true });
+  sala.configurar({ asistencia: 150, humo: true, pantallas: true }); fx.reiniciar();
   verSala(); empezarTema();
 }
 function tocarSolo() {
@@ -291,6 +304,23 @@ btnPC.addEventListener('click', () => {
   empezarVispera();
 });
 const teclaRecal = () => renderer.xr.isPresenting ? 'B' : 'C';
+
+// ---------- portada: dificultad y partida ----------
+function pintarOpciones() {
+  for (const b of document.querySelectorAll('#opciones .dif')) b.setAttribute('aria-pressed', String(b.dataset.dif === J.dificultad));
+  const p = J.partida;
+  $('txtPartida').textContent = p.noche > 1 || p.historial?.length ? `Partida guardada: víspera de la noche ${Math.min(p.noche, 2)} · caja ${Math.round(p.caja)} €` : 'Partida nueva';
+  $('btnReset').hidden = !(p.noche > 1 || p.historial?.length);
+  $('btnReset').textContent = 'Empezar de cero'; $('btnReset').dataset.seguro = '';
+}
+for (const b of document.querySelectorAll('#opciones .dif')) b.addEventListener('click', () => { J.dificultad = b.dataset.dif; guardarDificultad(J.dificultad); pintarOpciones(); });
+// dos pulsaciones para no borrar la partida sin querer (sin diálogos del navegador: en las gafas molestan)
+$('btnReset').addEventListener('click', () => {
+  const b = $('btnReset');
+  if (!b.dataset.seguro) { b.dataset.seguro = '1'; b.textContent = '¿Seguro? Pulsa otra vez'; return; }
+  J.partida = partidaNueva(); guardarPartida(); pintarOpciones();
+});
+pintarOpciones();
 
 // ---------- colocar ----------
 let colocarPendiente = false, buscarMesa = 0, mesaReal = false;
@@ -435,8 +465,12 @@ function paso(dt, frame) {
       const s = T.seccionEn(Math.min(Math.floor(pOido), T.total - 1));
       seccion = s; activo = true;
       fase = (((oido - J.t0) / T.beat) % 1 + 1) % 1;
-      if (s.id !== J.seccionId && (s.id === 'drop' || s.id === 'drop2'))
+      if (s.id !== J.seccionId && (s.id === 'drop' || s.id === 'drop2')) {
         motor.ovacion(motor.ahora + 0.05, (0.3 + 0.7 * J.energia) * (0.3 + 0.7 * J.puertas.asistencia / 150));
+        fx.blinder(1);
+        // confeti en el drop final del último tema (la noche del techo ya tiene sus escombros)
+        if (s.id === 'drop2' && !J.climax && (J.demo || J.iTema === J.temas.length - 1)) fx.confetiYa();
+      }
       J.seccionId = s.id;
       if ((s.id === 'drop' || s.id === 'drop2') && J.puertas.inventario.co2 && !J.co2Hecho.has(s.id)) {
         J.co2Hecho.add(s.id); sala.disparoCO2(); motor.co2();
@@ -484,6 +518,8 @@ function paso(dt, frame) {
     sala.brazos += (objetivo - sala.brazos) * Math.min(1, dt * 2);
     climax.paso({ t: reloj.elapsedTime, fase, colA: luces.colA, colB: luces.colB, haces: Math.max(0.4, luces.beam) }, dt);
     sala.paso({ t: reloj.elapsedTime, fase, energia: J.energia, activo, luz: luces, golpe: J.golpe, flash: J.flash }, dt);
+    fx.paso({ t: reloj.elapsedTime, dt, fase, seccion: seccion?.id, energia: J.energia, activo, colA: luces.colA, colB: luces.colB,
+      humo: !!J.puertas?.inventario?.humo, gente: sala.gente, n: sala.publico.count });
     dibujarPanel(seccion);
   } else espejoHTML();
 }
@@ -505,7 +541,7 @@ function dibujarPanel(seccion) {
         break;
       }
       e.texto = (J.mensaje ? J.mensaje + '\n' : '') +
-        `${J.puertas.asistencia} personas en la sala · tema ${J.iTema + 1} de ${J.temas.length}\n«${T.titulo}» · ${T.estiloNombre} ${T.bpm} BPM\nGolpea el CRASH para empezar.\n` +
+        `${J.puertas.asistencia} personas en la sala · tema ${J.iTema + 1} de ${J.temas.length}\n«${T.titulo}» · ${T.estiloNombre} ${T.bpm} BPM · ${DIFICULTADES[J.dificultad].nombre}\nGolpea el CRASH para empezar.\n` +
         `${renderer.xr.isPresenting ? 'A recoloca la batería · ' : ''}${teclaRecal()} recalibra.`;
       break;
     }
@@ -523,12 +559,13 @@ function dibujarPanel(seccion) {
     case 'entreTemas': {
       const r = J.resultados[J.resultados.length - 1];
       e.titulo = `Fin de «${r.titulo}»`;
-      e.texto = `Precisión ${pct(r.precision)} · racha máxima ${r.rachaMax}\nPerfectos ${r.perfectos} · bien ${r.bien} · fallos ${r.fallos} · rellenos ${r.rellenos}\nEl DJ pincha el siguiente…`;
+      const rec = r.nuevo ? (r.record ? `¡Récord nuevo! (antes ${pct(r.record.precision)})` : 'Primer récord en este tema') : r.record ? `Récord: ${pct(r.record.precision)}` : '';
+      e.texto = `${textoEstrellas(r.estrellas)}  Precisión ${pct(r.precision)} · racha máxima ${r.rachaMax}\n${rec}\nPerfectos ${r.perfectos} · bien ${r.bien} · fallos ${r.fallos} · rellenos ${r.rellenos}\nEl DJ pincha el siguiente…`;
       break;
     }
     case 'finNoche': {
       e.titulo = `Fin de la noche ${J.partida.noche}`;
-      e.texto = J.resultados.map(r => `«${r.titulo}»: ${pct(r.precision)}, racha ${r.rachaMax}`).join('\n') +
+      e.texto = J.resultados.map(r => `${textoEstrellas(r.estrellas)} «${r.titulo}»: ${pct(r.precision)}${r.nuevo ? ' · récord' : ''}`).join('\n') +
         `\nEnergía de la sala ${pct(J.energia)}\nCierra la caja: golpea el CRASH (o espera).`;
       break;
     }
@@ -543,7 +580,7 @@ function espejoHTML(t) {
 }
 
 // ganchos para pruebas desde la consola
-window.__sala = { J, motor, guia, bateria, base, luces, vispera, sala, climax, camera, empezarTema, empezarCalibracion, guardarDesfase, terminarTema, amanecer, abrirLaNoche };
+window.__sala = { fx, J, motor, guia, bateria, base, luces, vispera, sala, climax, camera, empezarTema, empezarCalibracion, guardarDesfase, terminarTema, amanecer, abrirLaNoche };
 
 // pistas del primer tema: qué entra en cada momento
 function pistaTutorial() {

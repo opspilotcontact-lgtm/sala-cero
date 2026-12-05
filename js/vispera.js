@@ -692,6 +692,18 @@ function pintarTicket(c, s, cierre, partida) {
   c.fillText(`Energía media ${Math.round(cierre.energiaMedia * 100)} %`, W / 2, y); y += 28;
   const flecha = cierre.repDespues >= cierre.repAntes ? '▲' : '▼';
   c.fillText(`Reputación ${cierre.repAntes.toFixed(2)} ${flecha} ${cierre.repDespues.toFixed(2)}`, W / 2, y); y += 40;
-  c.fillText(`EN CAJA ${euros(partida.caja)}`, W / 2, y);
+  c.fillText(`EN CAJA ${euros(partida.caja)}`, W / 2, y); y += 44;
+  if (cierre.temas?.length) {
+    c.fillText('--------------------------', W / 2, y); y += 32;
+    c.fillText(`Batería · ${cierre.dificultad}`, W / 2, y); y += 30;
+    c.textAlign = 'left';
+    for (const t of cierre.temas) {
+      const tit = t.titulo.length > 12 ? t.titulo.slice(0, 11) + '.' : t.titulo;
+      c.fillText(`${tit}${t.nuevo ? ' *' : ''}`, 18, y); c.textAlign = 'right';
+      c.fillText('★'.repeat(t.estrellas) + '☆'.repeat(3 - t.estrellas), W - 18, y); c.textAlign = 'left'; y += 28;
+    }
+    c.textAlign = 'center';
+    if (cierre.temas.some(t => t.nuevo)) { c.font = '500 15px "Courier New", monospace'; c.fillText('* récord personal', W / 2, y + 4); }
+  }
   c.font = '500 16px "Courier New", monospace'; c.fillText('Gracias por su visita', W / 2, H - 30);
 }
