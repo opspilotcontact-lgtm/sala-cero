@@ -258,6 +258,29 @@ export class Motor {
     this.#ruido(t, dur).connect(bp).connect(g);
     g.connect(this.baseVol); g.connect(this.envioBase);
   }
+  // sonidos de la víspera
+  tic(f = 2200) {
+    if (!this.ctx) return; const t = this.ahora;
+    const g = this.ctx.createGain(); this.#env(g, t, 0.08, 0.001, 0.03);
+    this.#osc('sine', f, t, 0.05).connect(g).connect(this.comp);
+  }
+  boli() {
+    if (!this.ctx) return; const t = this.ahora;
+    for (let i = 0; i < 3; i++) {
+      const g = this.ctx.createGain(); this.#env(g, t + i * 0.05, 0.05, 0.005, 0.04);
+      this.#ruido(t + i * 0.05, 0.06).connect(this.#filtro('bandpass', 3500 + i * 600, 2)).connect(g).connect(this.comp);
+    }
+  }
+  impresora(dur) {
+    if (!this.ctx) return; const t = this.ahora;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.06, t + 0.1);
+    g.gain.setValueAtTime(0.06, t + dur - 0.1); g.gain.linearRampToValueAtTime(0.0001, t + dur);
+    const bp = this.#filtro('bandpass', 900, 3);
+    const lfo = this.#osc('square', 14, t, dur); const lg = this.ctx.createGain(); lg.gain.value = 400;
+    lfo.connect(lg).connect(bp.frequency);
+    this.#ruido(t, dur).connect(bp).connect(g).connect(this.comp);
+  }
   click(t, acento = false) {
     const g = this.ctx.createGain(); this.#env(g, t, 0.35, 0.001, 0.05);
     this.#osc('sine', acento ? 1760 : 1180, t, 0.08).connect(g).connect(this.comp);

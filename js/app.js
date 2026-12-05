@@ -1,36 +1,41 @@
-// Sala Cero · F1: la noche 1. Arranque, sesión VR, calibración de latencia y una noche de dos temas.
-// Estados: espera → calibrar → listo → tocando → entreTemas → listo → tocando → finNoche (→ listo).
-// ?estilo=techno|house|hard elige el estilo de la noche (en F2 lo decidirá el DJ elegido en la víspera).
+// Sala Cero · F2: víspera en realidad mixta + noche en la sala + caja al amanecer.
+// Flujo: vispera → transicion → (calibrar) → listo ⇄ tocando → entreTemas → … → finNoche → amanecer → vispera
+// La sesión es de realidad mixta (passthrough) si las gafas la ofrecen: la víspera se ve sobre tu mesa real
+// y la noche tapa la habitación con la sala (fondo opaco). Sin realidad mixta, la víspera va en un cuarto virtual.
+// En el PC: «Probar en el PC» (ratón para la víspera, teclado para la batería).
 import * as THREE from 'three';
 import { Motor } from './audio.js';
-import { setlist, Base, ESTILOS } from './tema.js';
+import { setlist, Base } from './tema.js';
 import { Bateria, TECLAS } from './bateria.js';
 import { Guia } from './guia.js';
 import { Sala } from './sala.js';
 import { Panel } from './panel.js';
-import { Luces, PROGRAMA_BASE } from './luces.js';
+import { Luces } from './luces.js';
+import { Vispera } from './vispera.js';
+import { nuevaPartida, abrirPuertas, cerrarNoche, aplicarCierre } from './economia.js';
 
 const $ = id => document.getElementById(id);
 const CLAVE_DESFASE = 'salacero.desfase';
-const params = new URLSearchParams(location.search);
-const ESTILO = ESTILOS[params.get('estilo')] ? params.get('estilo') : 'techno';
 const CAL_BEAT = 0.5;                       // calibración a 120 BPM
+const NIEBLA = new THREE.FogExp2('#06060c', 0.045);
+const FONDO_SALA = new THREE.Color('#030306');
 
 // ---------- escena ----------
-const renderer = new THREE.WebGLRenderer({ canvas: $('lienzo'), antialias: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ canvas: $('lienzo'), antialias: true, powerPreference: 'high-performance', alpha: true });
 renderer.setPixelRatio(Math.min(2, devicePixelRatio));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.xr.enabled = true;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color('#030306');
-scene.fog = new THREE.FogExp2('#06060c', 0.045);
-const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.03, 120);
-camera.position.set(0.05, 1.55, 0.45);
-camera.lookAt(0.05, 1.0, -1.0);
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.02, 120);
+scene.add(camera);
 
-const mundo = new THREE.Group(); scene.add(mundo);       // sala + kit: se orienta hacia donde mira el jugador
+// fundido a negro pegado a la cabeza (transiciones)
+const fundido = new THREE.Mesh(new THREE.SphereGeometry(0.4, 16, 8), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0, side: THREE.BackSide, depthTest: false, depthWrite: false }));
+fundido.renderOrder = 999; fundido.visible = false; camera.add(fundido);
+
+const mundo = new THREE.Group(); scene.add(mundo);       // la sala + el kit
 const motor = new Motor();
 const sala = new Sala(mundo);
 const bateria = new Bateria(mundo, motor, alGolpe);
@@ -39,25 +44,76 @@ bateria.variante = (pieza, t) => J.estado === 'tocando' ? guia.variante(pieza, t
 const panel = new Panel(mundo);
 panel.colocar(bateria.h);
 const base = new Base(motor);
-const luces = new Luces(PROGRAMA_BASE, { laser: params.has('laser'), humo: true });
-const TEMAS = setlist(ESTILO);
+const luces = new Luces();
+const escritorio = new THREE.Group(); scene.add(escritorio);
+const vispera = new Vispera(escritorio, motor, { alAbrir: abrirLaNoche, alSiguiente: siguienteVispera });
 
-// ---------- estado del juego ----------
+// ---------- estado ----------
 const J = {
-  estado: 'espera',
+  estado: 'portada', modo: null,                   // modo: 'ar' | 'vr' | 'pc'
   desfase: parseFloat(localStorage.getItem(CLAVE_DESFASE)) || 0,
   calibrado: localStorage.getItem(CLAVE_DESFASE) !== null,
-  iTema: 0, tema: null, t0: 0, tFin: 0,
-  energia: 0.4, subidon: 0,
+  partida: cargarPartida(), decisiones: null, programa: null, puertas: null,
+  temas: [], iTema: 0, tema: null, t0: 0, tFin: 0,
+  energia: 0.4, energiaSuma: 0, energiaN: 0, subidon: 0,
   golpe: 0, flash: 0, subidonDisparado: null, dropFinal: false,
-  cal: null, mensaje: '', juicio: null,
-  golpeLuz: new Set(),
-  resultados: [], hasta: 0,
+  cal: null, mensaje: '', juicio: null, golpeLuz: new Set(),
+  resultados: [], hasta: 0, trans: null,
 };
+// portada: la sala de fondo
+escritorio.visible = false; scene.background = FONDO_SALA; scene.fog = NIEBLA;
+camera.position.set(0.05, 1.55, 0.45); camera.lookAt(0.05, 1.0, -1.0);
+
+function cargarPartida() {
+  try { const p = JSON.parse(localStorage.getItem('salacero.partida')); if (p && p.noche) return p; } catch { /* partida nueva */ }
+  return nuevaPartida();
+}
+function guardarPartida() { localStorage.setItem('salacero.partida', JSON.stringify(J.partida)); }
 
 function guardarDesfase(d) { J.desfase = d; J.calibrado = true; localStorage.setItem(CLAVE_DESFASE, String(d)); }
 
-// ---------- flujo ----------
+// qué se ve en cada fase
+function verVispera() {
+  escritorio.visible = true; mundo.visible = false;
+  const passthrough = J.modo === 'ar';
+  scene.background = passthrough ? null : new THREE.Color('#0d0b09');
+  scene.fog = null;
+  vispera.cuarto.visible = !passthrough;
+  vispera.mesa.visible = !passthrough || !mesaReal;
+  vispera.luzRM.visible = passthrough;
+  if (J.modo === 'pc') { camera.position.set(0, 1.25, 0.36); camera.lookAt(0, 0.72, -0.2); }
+}
+function verSala() {
+  escritorio.visible = false; mundo.visible = true;
+  scene.background = FONDO_SALA; scene.fog = NIEBLA;
+  NIEBLA.density = J.puertas?.inventario?.humo ? 0.045 : 0.02;
+  if (J.modo === 'pc') { camera.position.set(0.05, 1.55, 0.45); camera.lookAt(0.05, 1.0, -1.0); }
+}
+
+// ---------- víspera ----------
+function empezarVispera() {
+  J.estado = 'vispera';
+  vispera.empezar(J.partida);
+  verVispera();
+}
+function abrirLaNoche(decisiones, programa) {
+  J.decisiones = JSON.parse(JSON.stringify(decisiones));
+  J.programa = JSON.parse(JSON.stringify(programa));
+  J.puertas = abrirPuertas(J.partida, J.decisiones);
+  J.temas = setlist(J.puertas.estilo, J.partida.noche);
+  luces.programa = J.programa; luces.inv = J.puertas.inventario;
+  sala.configurar({ asistencia: J.puertas.asistencia, humo: !!J.puertas.inventario.humo, cartel: vispera.cartelTextura });
+  J.iTema = 0; J.resultados = []; J.energia = J.puertas.energiaInicial; J.energiaSuma = 0; J.energiaN = 0;
+  motor.aplauso(motor.ahora + 0.2, 3, 0.3);
+  // fundido: habitación → negro → sala
+  J.estado = 'transicion'; J.trans = { t: 0, cambiado: false };
+}
+function siguienteVispera() {
+  if (J.partida.noche > 2) { J.partida = nuevaPartida(); guardarPartida(); }
+  empezarVispera();
+}
+
+// ---------- noche ----------
 function empezarCalibracion() {
   base.detener(); guia.vaciar(); J.tema = null;
   const t = motor.ahora + 0.6, clics = [];
@@ -78,12 +134,8 @@ function terminarCalibracion() {
   guardarDesfase(THREE.MathUtils.clamp(difs[Math.floor(difs.length / 2)], -0.05, 0.3));
   J.mensaje = `Calibrado: ${Math.round(J.desfase * 1000)} ms de retraso.`;
 }
-function empezarNoche() {
-  J.iTema = 0; J.resultados = []; J.energia = 0.4; J.subidon = 0;
-  J.estado = 'listo'; J.mensaje = '';
-}
 function empezarTema() {
-  const tema = TEMAS[J.iTema];
+  const tema = J.temas[J.iTema];
   const t0 = motor.ahora + 0.4 + 4 * tema.beat;
   for (let i = 0; i < 4; i++) motor.click(t0 - (4 - i) * tema.beat, i === 0);
   Object.assign(J, { tema, t0, tFin: t0 + tema.duracion, juicio: null, dropFinal: false, mensaje: '' });
@@ -96,10 +148,20 @@ function terminarTema() {
   base.detener();
   const s = guia.stats;
   J.resultados.push({ titulo: J.tema.titulo, precision: guia.precision, rachaMax: s.rachaMax, perfectos: s.perfectos, bien: s.bien, fallos: s.fallos, rellenos: s.rellenos });
-  motor.aplauso(motor.ahora + 0.1, 5, 0.4 + 0.8 * guia.precision);
-  J.iTema++;
-  if (J.iTema >= TEMAS.length) { J.estado = 'finNoche'; J.tema = null; return; }
-  J.estado = 'entreTemas'; J.hasta = motor.ahora + 5.5; J.tema = null;
+  motor.aplauso(motor.ahora + 0.1, 5, (0.4 + 0.8 * guia.precision) * (0.4 + 0.6 * J.puertas.asistencia / 150));
+  J.iTema++; J.tema = null;
+  if (J.iTema >= J.temas.length) { J.estado = 'finNoche'; J.hasta = motor.ahora + 8; return; }
+  J.estado = 'entreTemas'; J.hasta = motor.ahora + 5.5;
+}
+function amanecer() {
+  const precision = J.resultados.reduce((a, r) => a + r.precision, 0) / Math.max(1, J.resultados.length);
+  const energiaMedia = J.energiaN ? J.energiaSuma / J.energiaN : J.energia;
+  const cierre = cerrarNoche(J.partida, J.decisiones, J.puertas, { precision, energiaMedia }, J.programa);
+  aplicarCierre(J.partida, J.decisiones, cierre);
+  guardarPartida();
+  J.estado = 'amanecer';
+  vispera.amanecer(J.partida, cierre);
+  verVispera();
 }
 
 // ---------- golpes ----------
@@ -109,14 +171,13 @@ const TEXTO_JUICIO = { perfecto: 'PERFECTO', bien: 'BIEN', fallo: 'FALLO', relle
 function alGolpe(pieza, vel, t) {
   if (J.estado === 'calibrar') { J.cal.golpes.push(t); return; }
   if (pieza === 'crash' && J.estado === 'listo') { empezarTema(); return; }
-  if (pieza === 'crash' && J.estado === 'finNoche') { empezarNoche(); return; }
+  if (pieza === 'crash' && J.estado === 'finNoche') { amanecer(); return; }
   if (J.estado !== 'tocando') return;
   const r = guia.juzgar(pieza, t);
   if (r.tipo === 'perfecto') { J.energia += 0.006; J.subidon += 0.0045; }
   else if (r.tipo === 'bien') { J.energia += 0.003; J.subidon += 0.002; }
   else if (r.tipo === 'relleno') { J.energia += 0.003; J.subidon += 0.025 * vel; }
   if (r.tipo !== 'extra') J.juicio = { tipo: r.tipo, t: performance.now() };
-  // golpe de luz: el crash del primer tiempo de un drop
   if (pieza === 'crash' && r.nota) {
     const s = J.tema.seccionEn(r.nota.paso);
     if ((s.id === 'drop' || s.id === 'drop2') && r.nota.paso === s.inicio && !J.golpeLuz.has(s.id)) { J.golpeLuz.add(s.id); J.golpe = 1; }
@@ -124,50 +185,93 @@ function alGolpe(pieza, vel, t) {
   J.energia = Math.min(1, J.energia); J.subidon = Math.min(1, J.subidon);
 }
 
-// ---------- XR ----------
-const btnVR = $('btnVR'), btnPC = $('btnPC');
-if (navigator.xr) navigator.xr.isSessionSupported('immersive-vr').then(v => { btnVR.disabled = !v; }).catch(() => { });
+// ---------- entrada ----------
+const btnRM = $('btnRM'), btnVR = $('btnVR'), btnPC = $('btnPC');
+if (navigator.xr) {
+  navigator.xr.isSessionSupported('immersive-ar').then(v => { btnRM.disabled = !v; }).catch(() => { });
+  navigator.xr.isSessionSupported('immersive-vr').then(v => { btnVR.disabled = !v; }).catch(() => { });
+}
 const mandos = [0, 1].map(i => {
   const c = renderer.xr.getController(i); scene.add(c);
   bateria.conectarMando(c);
   c.userData.botones = [];
   c.addEventListener('connected', e => { c.userData.fuente = e.data; });
   c.addEventListener('disconnected', () => { c.userData.fuente = null; });
+  c.addEventListener('squeezestart', () => { if (escritorio.visible) vispera.agarrar(c); });
+  c.addEventListener('squeezeend', () => vispera.soltar(c));
   return c;
 });
 
-btnVR.addEventListener('click', async () => {
+async function entrarXR(modo) {
   motor.iniciar();
   try {
-    const s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] });
+    const opciones = modo === 'ar'
+      ? { requiredFeatures: ['local-floor'], optionalFeatures: ['plane-detection'] }
+      : { optionalFeatures: ['local-floor'] };
+    const s = await navigator.xr.requestSession(modo === 'ar' ? 'immersive-ar' : 'immersive-vr', opciones);
     renderer.xr.setReferenceSpaceType('local-floor');
     renderer.xr.setFoveation(1);
     await renderer.xr.setSession(s);
-    s.addEventListener('end', () => { $('portada').hidden = false; });
+    s.addEventListener('end', () => { $('portada').hidden = false; J.estado = 'portada'; base.detener(); });
     $('portada').hidden = true;
-    colocarPendiente = true;
-    entrar();
-  } catch (err) { aviso('No se pudo entrar en VR: ' + (err?.message || err)); }
-});
-btnPC.addEventListener('click', () => { motor.iniciar(); $('portada').hidden = true; $('teclas').hidden = false; entrar(); });
-
-function entrar() {
-  if (J.estado !== 'espera') return;
-  if (J.calibrado) empezarNoche(); else empezarCalibracion();
+    J.modo = modo; colocarPendiente = true; buscarMesa = modo === 'ar' ? 8 : 0; mesaReal = false;
+    empezarVispera();
+  } catch (err) { aviso('No se pudo entrar: ' + (err?.message || err)); }
 }
+btnRM.addEventListener('click', () => entrarXR('ar'));
+btnVR.addEventListener('click', () => entrarXR('vr'));
+btnPC.addEventListener('click', () => {
+  motor.iniciar(); $('portada').hidden = true; $('teclas').hidden = false;
+  J.modo = 'pc';
+  escritorio.position.set(0, 0.74, 0);
+  empezarVispera();
+});
 const teclaRecal = () => renderer.xr.isPresenting ? 'B' : 'C';
 
-// colocar el kit y la sala delante del jugador, a su altura
-let colocarPendiente = false;
-function colocar() {
+// ---------- colocar ----------
+let colocarPendiente = false, buscarMesa = 0, mesaReal = false;
+function cabezaYDireccion() {
   const cab = new THREE.Vector3(); camera.getWorldPosition(cab);
   const dir = new THREE.Vector3(); camera.getWorldDirection(dir); dir.y = 0;
   if (dir.lengthSq() < 1e-4) dir.set(0, 0, -1); dir.normalize();
-  mundo.position.set(cab.x, 0, cab.z);
-  mundo.rotation.set(0, Math.atan2(-dir.x, -dir.z), 0);
-  // altura de la caja ~56 % de la altura de los ojos (de pie o sentado)
+  return { cab, dir, yaw: Math.atan2(-dir.x, -dir.z) };
+}
+function colocarKit() {
+  const { cab, yaw } = cabezaYDireccion();
+  mundo.position.set(cab.x, 0, cab.z); mundo.rotation.set(0, yaw, 0);
   bateria.ajustarAltura(THREE.MathUtils.clamp(cab.y * 0.56, 0.55, 1.1));
   panel.colocar(bateria.h);
+}
+function colocarEscritorio(sobre = null) {
+  const { cab, dir, yaw } = cabezaYDireccion();
+  const p = sobre || cab.clone().addScaledVector(dir, 0.55).setY(cab.y > 1.35 ? 0.74 : Math.max(0.55, cab.y - 0.5));
+  escritorio.position.copy(p); escritorio.rotation.set(0, yaw, 0);
+}
+function buscarMesaEn(frame) {
+  const det = frame?.detectedPlanes; if (!det || !det.size) return;
+  const ref = renderer.xr.getReferenceSpace(); if (!ref) return;
+  const { cab, dir } = cabezaYDireccion();
+  let mejor = null;
+  for (const p of det) {
+    if (p.orientation !== 'horizontal' || !p.polygon?.length) continue;
+    let pose = null; try { pose = frame.getPose(p.planeSpace, ref); } catch { pose = null; }
+    if (!pose) continue;
+    const M = new THREE.Matrix4().fromArray(pose.transform.matrix);
+    const c = p.polygon.reduce((s, q) => s.add(new THREE.Vector3(q.x, q.y, q.z).applyMatrix4(M)), new THREE.Vector3()).multiplyScalar(1 / p.polygon.length);
+    if (c.y < 0.45 || c.y > 1.15) continue;
+    const v = c.clone().sub(cab).setY(0), d = v.length();
+    if (d > 2.2) continue;
+    const coste = d + (v.dot(dir) < d * 0.6 ? 2 : 0);   // mejor la que tienes delante
+    if (!mejor || coste < mejor.coste) mejor = { c, coste };
+  }
+  if (mejor) {
+    buscarMesa = 0; mesaReal = true;
+    // el escritorio, sobre tu mesa, en el borde más cercano a ti
+    const haciaMi = cab.clone().sub(mejor.c).setY(0); const d = haciaMi.length();
+    const p = mejor.c.clone().addScaledVector(haciaMi.normalize(), Math.max(0, d - 0.55));
+    colocarEscritorio(p.setY(mejor.c.y + 0.002));
+    verVispera();
+  }
 }
 
 // botones A/X (4) recolocar · B/Y (5) recalibrar
@@ -177,20 +281,20 @@ function leerBotones() {
     const prev = c.userData.botones;
     gp.buttons.forEach((b, i) => {
       if (b.pressed && !prev[i]) {
-        if (i === 4) colocar();
-        if (i === 5 && J.estado !== 'tocando') empezarCalibracion();
+        if (i === 4) { if (escritorio.visible) colocarEscritorio(); else colocarKit(); }
+        if (i === 5 && ['listo', 'entreTemas', 'calibrar'].includes(J.estado)) empezarCalibracion();
       }
       prev[i] = b.pressed;
     });
   }
 }
 
-// ---------- escritorio ----------
+// ---------- escritorio (PC) ----------
 addEventListener('keydown', e => {
   if (e.repeat) return;
   const pieza = TECLAS[e.code];
-  if (pieza) { e.preventDefault(); if (motor.ctx) bateria.golpear(pieza, 0.85); return; }
-  if (e.code === 'KeyC' && motor.ctx && J.estado !== 'tocando') empezarCalibracion();
+  if (pieza && mundo.visible) { e.preventDefault(); if (motor.ctx) bateria.golpear(pieza, 0.85); return; }
+  if (e.code === 'KeyC' && motor.ctx && ['listo', 'entreTemas'].includes(J.estado)) empezarCalibracion();
   if (e.code === 'Escape' && J.estado === 'tocando') terminarTema();
 });
 const ray = new THREE.Raycaster(), puntero = new THREE.Vector2();
@@ -198,39 +302,57 @@ $('lienzo').addEventListener('pointerdown', e => {
   if (!motor.ctx || renderer.xr.isPresenting) return;
   puntero.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   ray.setFromCamera(puntero, camera);
+  if (escritorio.visible) { vispera.clic(ray); return; }
   const h = ray.intersectObjects(bateria.objetivosRaton(), false)[0];
   if (h) bateria.golpear(h.object.userData.pieza, 0.85);
 });
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight);
 });
-setInterval(() => base.programar(), 25);   // en VR el bucle de la sesión también programa
-
+setInterval(() => base.programar(), 25);
 function aviso(t) { const a = $('aviso'); a.textContent = t; a.hidden = false; setTimeout(() => { a.hidden = true; }, 6000); }
 
 // ---------- bucle ----------
 const reloj = new THREE.Clock();
 const errores = new Set();
-renderer.setAnimationLoop(() => {
+renderer.setAnimationLoop((_, frame) => {
   const dt = Math.min(0.05, reloj.getDelta());
-  try { paso(dt); } catch (err) {
+  try { paso(dt, frame); } catch (err) {
     const k = String(err?.message || err);
     if (!errores.has(k)) { errores.add(k); console.error('Sala Cero: error en el fotograma', err); }
   }
   renderer.render(scene, camera);
 });
 
-function paso(dt) {
-  if (colocarPendiente && renderer.xr.isPresenting) { colocarPendiente = false; colocar(); }
+const puntas = () => bateria.palillos.filter(p => p.fuente).map((p, i) => ({ id: i, pos: p.punta.getWorldPosition(new THREE.Vector3()) }));
+
+function paso(dt, frame) {
+  if (colocarPendiente && renderer.xr.isPresenting) { colocarPendiente = false; colocarEscritorio(); colocarKit(); verVispera(); }
+  if (buscarMesa > 0) { buscarMesa -= dt; buscarMesaEn(frame); }
   if (renderer.xr.isPresenting) leerBotones();
   base.programar();
-  bateria.paso(dt);
+
+  if (escritorio.visible) vispera.paso(dt, puntas());
+  if (mundo.visible) bateria.paso(dt);
+
+  // transición habitación → sala
+  if (J.estado === 'transicion') {
+    const tr = J.trans; tr.t += dt;
+    fundido.visible = true;
+    fundido.material.opacity = tr.t < 1.2 ? tr.t / 1.2 : Math.max(0, 1 - (tr.t - 1.6) / 1.2);
+    if (tr.t >= 1.2 && !tr.cambiado) { tr.cambiado = true; verSala(); if (renderer.xr.isPresenting) colocarKit(); }
+    if (tr.t >= 2.8) {
+      fundido.visible = false; J.trans = null;
+      if (J.calibrado) { J.estado = 'listo'; J.mensaje = ''; } else empezarCalibracion();
+    }
+  }
 
   const ahora = motor.ahora, oido = ahora - motor.latencia();
   let seccion = null, fase = 0, activo = false, pOido = null;
 
   if (J.estado === 'calibrar' && ahora > J.cal.fin) terminarCalibracion();
   if (J.estado === 'entreTemas' && ahora > J.hasta) J.estado = 'listo';
+  if (J.estado === 'finNoche' && ahora > J.hasta) amanecer();
 
   if (J.estado === 'tocando') {
     const T = J.tema;
@@ -238,12 +360,12 @@ function paso(dt) {
     if (fallos.length) { J.energia -= 0.03 * fallos.length; J.subidon -= 0.03 * fallos.length; J.juicio = { tipo: 'fallo', t: performance.now() }; }
     J.energia = THREE.MathUtils.clamp(J.energia + (0.4 - J.energia) * dt * 0.04, 0, 1);
     J.subidon = THREE.MathUtils.clamp(J.subidon, 0, 1);
+    J.energiaSuma += J.energia * dt; J.energiaN += dt;
     pOido = (oido - J.t0) / T.paso;
     if (pOido >= 0) {
       const s = T.seccionEn(Math.min(Math.floor(pOido), T.total - 1));
       seccion = s; activo = true;
       fase = (((oido - J.t0) / T.beat) % 1 + 1) % 1;
-      // el subidón se dispara al entrar el drop final si el medidor está lleno (con crash o sin él)
       if (s.id === 'drop2' && !J.dropFinal) {
         J.dropFinal = true;
         if (J.subidon >= 0.8) { J.subidonDisparado = performance.now(); J.subidon = 0.3; }
@@ -254,7 +376,6 @@ function paso(dt) {
     fase = ((((ahora - J.cal.clics[0]) / CAL_BEAT) % 1) + 1) % 1;
   }
 
-  // estrobo del subidón: semicorcheas durante un compás
   J.flash = 0;
   if (J.subidonDisparado) {
     const dtS = (performance.now() - J.subidonDisparado) / 1000, b = J.tema ? J.tema.beat : 0.47;
@@ -263,25 +384,27 @@ function paso(dt) {
   }
   J.golpe = Math.max(0, J.golpe - dt * 2.5);
 
-  luces.paso(activo ? J.tema : null, pOido, fase, dt);
-  sala.paso({ t: reloj.elapsedTime, fase, energia: J.energia, activo, luz: luces, golpe: J.golpe, flash: J.flash }, dt);
-  dibujarPanel(seccion);
+  if (mundo.visible) {
+    luces.paso(activo ? J.tema : null, pOido, fase, dt);
+    sala.paso({ t: reloj.elapsedTime, fase, energia: J.energia, activo, luz: luces, golpe: J.golpe, flash: J.flash }, dt);
+    dibujarPanel(seccion);
+  } else espejoHTML();
 }
 
 const q = v => Math.round(v * 40) / 40;
 const pct = v => `${Math.round(v * 100)} %`;
 function dibujarPanel(seccion) {
-  const e = { titulo: 'Sala Cero · Noche 1' };
+  const e = { titulo: `Sala Cero · Noche ${J.partida.noche}` };
   switch (J.estado) {
-    case 'espera': e.texto = 'Cargando…'; break;
+    case 'transicion': e.texto = 'Abriendo puertas…'; break;
     case 'calibrar':
       e.titulo = 'Calibración';
       e.texto = `Golpea la CAJA con cada clic.\nEmpieza tras 4 clics de cuenta.\nGolpes: ${J.cal.golpes.length} / 8`;
       break;
     case 'listo': {
-      const T = TEMAS[J.iTema];
+      const T = J.temas[J.iTema];
       e.texto = (J.mensaje ? J.mensaje + '\n' : '') +
-        `Tema ${J.iTema + 1} de ${TEMAS.length}: «${T.titulo}» · ${T.estiloNombre} ${T.bpm} BPM\nGolpea el CRASH para empezar.\n` +
+        `${J.puertas.asistencia} personas en la sala · tema ${J.iTema + 1} de ${J.temas.length}\n«${T.titulo}» · ${T.estiloNombre} ${T.bpm} BPM\nGolpea el CRASH para empezar.\n` +
         `${renderer.xr.isPresenting ? 'A recoloca la batería · ' : ''}${teclaRecal()} recalibra.`;
       break;
     }
@@ -301,19 +424,20 @@ function dibujarPanel(seccion) {
       break;
     }
     case 'finNoche': {
-      const media = J.resultados.reduce((a, r) => a + r.precision, 0) / J.resultados.length;
-      e.titulo = 'Fin de la noche 1';
+      e.titulo = `Fin de la noche ${J.partida.noche}`;
       e.texto = J.resultados.map(r => `«${r.titulo}»: ${pct(r.precision)}, racha ${r.rachaMax}`).join('\n') +
-        `\nPrecisión de la noche ${pct(media)} · energía de la sala ${pct(J.energia)}\nGolpea el CRASH para repetir la noche.`;
+        `\nEnergía de la sala ${pct(J.energia)}\nCierra la caja: golpea el CRASH (o espera).`;
       break;
     }
   }
   panel.dibujar(e);
-  const h = $('estado'); if (h && !renderer.xr.isPresenting) {
-    const t = [e.titulo, e.seccion, e.juicio, e.texto].filter(Boolean).join(' · ');
-    if (h.textContent !== t) h.textContent = t;
-  }
+  espejoHTML([e.titulo, e.seccion, e.juicio, e.texto].filter(Boolean).join(' · '));
+}
+function espejoHTML(t) {
+  const h = $('estado'); if (!h || renderer.xr.isPresenting) return;
+  if (t === undefined) t = J.estado === 'amanecer' ? 'Amanecer · el ticket de caja sale por la impresora' : J.estado === 'vispera' ? `Víspera de la noche ${J.partida.noche} · toca el portátil, la hoja y el teléfono` : '';
+  if (h.textContent !== t) h.textContent = t;
 }
 
 // ganchos para pruebas desde la consola
-window.__sala = { J, motor, guia, bateria, base, luces, TEMAS, empezarTema, empezarCalibracion, empezarNoche, guardarDesfase, terminarTema };
+window.__sala = { J, motor, guia, bateria, base, luces, vispera, sala, empezarTema, empezarCalibracion, guardarDesfase, terminarTema, amanecer, abrirLaNoche };

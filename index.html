@@ -32,12 +32,13 @@
 <section id="portada">
   <div>
     <h1>Sala Cero</h1>
-    <p>F0 · la batería. Los mandos son las baquetas y el gatillo es el bombo. Los anillos de luz se cierran sobre cada pad justo cuando toca golpear. La primera vez se calibra el retraso con 8 golpes a la caja.</p>
-    <button id="btnVR" disabled>Entrar en VR</button>
+    <p>La víspera preparas la fiesta sobre tu mesa real: DJ, cartel, luces y precios, tocando el portátil y la hoja con la punta de la baqueta. Esa noche tocas la batería en la sala: los mandos son las baquetas y el gatillo es el bombo. Al amanecer, la impresora te saca la caja.</p>
+    <button id="btnRM" disabled>Entrar (realidad mixta)</button>
+    <button id="btnVR" class="sec" disabled>Solo VR</button>
     <button id="btnPC" class="sec">Probar en el PC</button>
   </div>
 </section>
-<div id="teclas" hidden><b>Espacio</b> bombo · <b>F</b> caja · <b>D</b> charles · <b>J</b> tom 1 · <b>K</b> tom 2 · <b>E</b> crash · <b>I</b> ride · <b>C</b> recalibrar · <b>Esc</b> parar · o clic en los pads</div>
+<div id="teclas" hidden>Víspera: <b>clic</b> en el portátil, la hoja y el teléfono · Noche: <b>Espacio</b> bombo · <b>F</b> caja · <b>D</b> charles · <b>J</b> tom 1 · <b>K</b> tom 2 · <b>E</b> crash · <b>I</b> ride · <b>C</b> recalibrar · <b>Esc</b> parar · o clic en los pads</div>
 <div id="aviso" hidden></div>
 <script type="module">if (new URLSearchParams(location.search).has('emular')) await import('./js/emulador.js').catch(e => console.error('Emulador WebXR no disponible', e)); await import('./js/app.js');</script>
 </body>

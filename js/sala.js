@@ -10,7 +10,8 @@ export class Sala {
   constructor(padre) {
     this.g = new THREE.Group(); padre.add(this.g);
     this.colA = new THREE.Color('#1d2a6b'); this.colB = new THREE.Color('#3a1d6b');
-    this.#caja(); this.#pantalla(); this.#focos(); this.#laseres(); this.#publico(); this.#cabina(); this.#estrobo();
+    this.humo = 1;
+    this.#caja(); this.#pantalla(); this.#focos(); this.#laseres(); this.#publico(); this.#cabina(); this.#estrobo(); this.#carteles();
   }
 
   #caja() {
@@ -125,6 +126,26 @@ export class Sala {
     this.dj.position.set(-1.75, 0.7, -0.25); this.g.add(this.dj);
   }
 
+  #carteles() {
+    // el cartel impreso en la víspera, pegado a ambos lados del escenario
+    this.carteles = [];
+    for (const lado of [-1, 1]) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.99), new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }));
+      m.position.set(lado * 3.45, 1.25, -1.2); m.rotation.y = -lado * Math.PI / 2; m.visible = false;
+      this.g.add(m); this.carteles.push(m);
+    }
+  }
+
+  // lo decidido en la víspera: cuánta gente vino, si hay humo y el cartel
+  configurar({ asistencia = 150, humo = true, cartel = null } = {}) {
+    this.publico.count = Math.max(0, Math.min(this.gente.length, asistencia));
+    this.humo = humo ? 1 : 0.3;
+    for (const m of this.carteles) {
+      m.visible = !!cartel;
+      if (cartel) { m.material.map = cartel; m.material.needsUpdate = true; }
+    }
+  }
+
   #estrobo() {
     // destello que envuelve todo: estrobo y golpe de luz
     this.flash = new THREE.Mesh(new THREE.SphereGeometry(40, 16, 8), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false, toneMapped: false }));
@@ -154,7 +175,7 @@ export class Sala {
         f.pivote.rotation.z = 0.5 * Math.sin(t * vel * 0.6 + f.fase * 1.7);
       }
       const c = (i % 2 ? this.colB : this.colA);
-      const k = (luz.beam * (0.55 + 0.45 * pulso) * (0.6 + 0.4 * energia) * on + info.golpe) * (f.haciaEscenario ? 0.35 : 1);
+      const k = (luz.beam * (0.55 + 0.45 * pulso) * (0.6 + 0.4 * energia) * on * this.humo + info.golpe) * (f.haciaEscenario ? 0.35 : 1);
       f.haz.material.color.copy(c).multiplyScalar(k);
       f.cabeza.material.color.copy(c).multiplyScalar(0.3 + k);
     });

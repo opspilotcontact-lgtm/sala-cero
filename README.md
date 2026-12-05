@@ -21,3 +21,12 @@ Diseño completo: doc «Sala de fiestas VR — definición del juego» (https://
   Para probar: `?estilo=house` o `?estilo=hard`; `?laser` activa los láseres comprados.
 - Mesa de luces (`js/luces.js`): una escena por parte del tema con colores, foco (wash, beam, láser), estrobo y entrada
   (fade, corte o blackout antes). Es el formato que editará el portátil de la víspera (F2).
+
+## F2 · la víspera y la caja
+
+- **Realidad mixta**: «Entrar (realidad mixta)» abre una sesión `immersive-ar`. El escritorio busca tu mesa real con detección de planos (horizontal, 0,45–1,15 m, delante de ti) y se apoya en ella; si no la encuentra, pone una mesa virtual. «Solo VR» y «Probar en el PC» usan un cuarto virtual.
+- **Escritorio**: portátil con tres pestañas (Oyentes: contratar DJ · Cartel: tres diseños e imprimir · Mesa de luces: colores, foco, estrobo y entrada por parte, con un foco de prueba en la mesa), hoja con precios, promoción, extra y compras, teléfono de Tito con «ABRIR PUERTAS», impresora y fajo de billetes que adelgaza con los gastos.
+- Se toca con la **punta de la baqueta** (o con clic en el PC). El cartel y el ticket se cogen con el **botón de agarre** y se quedan donde los sueltes.
+- **La noche** sale de tus decisiones: estilo y temas según el DJ, público según caché, cartel, promo y precio; sin humo los haces lucen menos; tu cartel aparece a los lados del escenario.
+- **Amanecer**: la impresora saca el ticket de caja (entradas, barra, gastos, beneficio, reputación, batería y luces). Desde el teléfono sigues a la víspera de la noche 2 (DJs más caros, láser y CO2 a la venta).
+- La partida se guarda en el navegador (`salacero.partida`).

@@ -1,0 +1,528 @@
+// La víspera: el escritorio que aparece sobre tu mesa real (realidad mixta) o en un cuarto virtual.
+// Portátil (Oyentes, Cartel, Luces), hoja de decisiones, teléfono de Tito, impresora, fajo de billetes
+// y un foco de prueba para ver las escenas de luz en tu habitación. Todo se toca con la punta de la baqueta.
+import * as THREE from 'three';
+import { Superficie, Toques, textoAjustado, rect } from './ui.js';
+import { dibujarCartel, lienzoCartel, PROPORCION } from './carteles.js';
+import { DJS, CARTELES, ENTRADAS, COPAS, PROMOS, EXTRAS, EFECTOS, nuevasDecisiones, djDe, cartelDe,
+  gastosPrevistos, estimarAsistencia, euros, miles, aciertoLuces } from './economia.js';
+import { FOCOS, ENTRADAS as ENTRADAS_LUZ, PROGRAMA_BASE } from './luces.js';
+
+const PARTES = [['intro', 'Intro'], ['subida', 'Subida'], ['drop', 'Drop'], ['break', 'Break'], ['drop2', 'Drop final'], ['final', 'Final']];
+const PALETAS_LUZ = [['#2b4cff', '#7a2bff'], ['#7a2bff', '#ff2b9a'], ['#ff2b5c', '#ffb02b'], ['#2bd9ff', '#2b4cff'],
+  ['#ff2bd6', '#2bfff0'], ['#ffb02b', '#ff2b5c'], ['#00ff88', '#2bfff0'], ['#ffffff', '#ffd23b']];
+const ESTILO_TXT = { techno: 'Techno', house: 'House', hard: 'Hard techno' };
+const LETRA_MANO = '"Segoe Print", "Bradley Hand", "Comic Sans MS", cursive';
+const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+
+const copiaPrograma = p => JSON.parse(JSON.stringify(p));
+
+export class Vispera {
+  constructor(padre, motor, { alAbrir, alSiguiente }) {
+    this.motor = motor; this.alAbrir = alAbrir; this.alSiguiente = alSiguiente;
+    this.g = new THREE.Group(); padre.add(this.g);
+    this.toques = new Toques();
+    this.pestana = 'oyentes';
+    this.programa = copiaPrograma(PROGRAMA_BASE);
+    this.mensajes = [];
+    this.prueba = null;
+    this.agarres = new Map();
+    this.#construir();
+  }
+
+  // ---------- montaje ----------
+  #construir() {
+    const g = this.g;
+    // cuarto virtual (cuando no hay passthrough) y mesa virtual
+    this.cuarto = new THREE.Group(); g.add(this.cuarto);
+    const pared = new THREE.MeshStandardMaterial({ color: '#2a2520', roughness: 0.95, side: THREE.BackSide });
+    const caja = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.7, 4.2), pared); caja.position.set(0, 2.7 / 2 - 0.74, 0.9); this.cuarto.add(caja);
+    const lampara = new THREE.PointLight('#ffd9a8', 3, 6, 1.5); lampara.position.set(-0.6, 0.9, 0.2); this.cuarto.add(lampara);
+    this.cuarto.add(new THREE.HemisphereLight('#bfb3a3', '#201a14', 0.7));
+    this.mesa = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.04, 0.75), new THREE.MeshStandardMaterial({ color: '#6b4a32', roughness: 0.7 }));
+    this.mesa.position.set(0, -0.02, -0.05); g.add(this.mesa);
+    // en realidad mixta la luz del escritorio es neutra para que los objetos no se vean negros
+    this.luzRM = new THREE.HemisphereLight('#ffffff', '#555555', 1.4); g.add(this.luzRM);
+
+    this.#portatil(); this.#hoja(); this.#telefono(); this.#impresora(); this.#billetes(); this.#focoPrueba();
+  }
+
+  #portatil() {
+    const p = new THREE.Group(); p.position.set(0, 0, -0.08); this.g.add(p);
+    const alu = new THREE.MeshStandardMaterial({ color: '#9ea3ab', roughness: 0.35, metalness: 0.8 });
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.014, 0.28), alu); base.position.y = 0.007; p.add(base);
+    const teclado = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.13), new THREE.MeshStandardMaterial({ color: '#1b1c20', roughness: 0.8 }));
+    teclado.rotation.x = -Math.PI / 2; teclado.position.set(0, 0.0145, -0.03); p.add(teclado);
+    const bisagra = new THREE.Group(); bisagra.position.set(0, 0.014, -0.14); bisagra.rotation.x = -0.28; p.add(bisagra);
+    const tapa = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.27, 0.008), alu); tapa.position.set(0, 0.135, -0.004); bisagra.add(tapa);
+    this.pantalla = this.toques.añadir(new Superficie({ ancho: 0.396, alto: 0.248, px: 1280, nombre: 'portatil' }));
+    this.pantalla.malla.position.set(0, 0.135, 0.0005); bisagra.add(this.pantalla.malla);
+    this.portatil = p;
+  }
+
+  #hoja() {
+    const h = new THREE.Group(); h.position.set(-0.36, 0.012, 0.06); h.rotation.set(-Math.PI / 2 + 0.32, 0, 0.14); this.g.add(h);
+    const tabla = new THREE.Mesh(new THREE.BoxGeometry(0.235, 0.33, 0.008), new THREE.MeshStandardMaterial({ color: '#6e5136', roughness: 0.8 }));
+    tabla.position.z = -0.005; h.add(tabla);
+    const pinza = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.025, 0.012), new THREE.MeshStandardMaterial({ color: '#c9ccd6', metalness: 1, roughness: 0.3 }));
+    pinza.position.set(0, 0.155, 0.004); h.add(pinza);
+    this.papel = this.toques.añadir(new Superficie({ ancho: 0.21, alto: 0.297, px: 840, nombre: 'hoja' }));
+    this.papel.malla.position.z = 0.0005; h.add(this.papel.malla);
+  }
+
+  #telefono() {
+    const t = new THREE.Group(); t.position.set(0.26, 0.008, 0.17); t.rotation.set(-Math.PI / 2 + 0.25, 0, -0.2); this.g.add(t);
+    const cuerpo = new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.162, 0.008), new THREE.MeshStandardMaterial({ color: '#15161a', roughness: 0.4, metalness: 0.5 }));
+    cuerpo.position.z = -0.004; t.add(cuerpo);
+    this.movil = this.toques.añadir(new Superficie({ ancho: 0.072, alto: 0.152, px: 480, nombre: 'telefono' }));
+    this.movil.malla.position.z = 0.0005; t.add(this.movil.malla);
+  }
+
+  #impresora() {
+    const i = new THREE.Group(); i.position.set(0.56, 0, -0.34); i.rotation.y = -0.45; this.g.add(i);
+    const plast = new THREE.MeshStandardMaterial({ color: '#e7e7ea', roughness: 0.5 });
+    const cuerpo = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.13, 0.26), plast); cuerpo.position.y = 0.065; i.add(cuerpo);
+    const ranura = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.006, 0.02), new THREE.MeshBasicMaterial({ color: '#111' }));
+    ranura.position.set(0, 0.1, 0.131); i.add(ranura);
+    this.ledImpresora = new THREE.Mesh(new THREE.SphereGeometry(0.004, 8, 6), new THREE.MeshBasicMaterial({ color: '#3bff7a' }));
+    this.ledImpresora.position.set(0.13, 0.131, 0.08); i.add(this.ledImpresora);
+    this.impresora = i;
+    this.salidaImpresora = new THREE.Vector3(0, 0.1, 0.13);
+    this.hojasImpresas = [];
+    this.impresion = null;
+  }
+
+  #billetes() {
+    this.fajo = new THREE.Group(); this.fajo.position.set(-0.08, 0, 0.2); this.fajo.rotation.y = 0.3; this.g.add(this.fajo);
+    const geo = new THREE.BoxGeometry(0.15, 0.0022, 0.072);
+    const mat = new THREE.MeshStandardMaterial({ color: '#7fa86a', roughness: 0.8 });
+    this.billetes = [];
+    for (let k = 0; k < 60; k++) {
+      const b = new THREE.Mesh(geo, mat);
+      b.position.set((Math.random() - 0.5) * 0.006, 0.0011 + k * 0.0022, (Math.random() - 0.5) * 0.004);
+      b.rotation.y = (Math.random() - 0.5) * 0.06;
+      this.fajo.add(b); this.billetes.push(b);
+    }
+    const goma = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.002, 6, 24), new THREE.MeshStandardMaterial({ color: '#c0392b' }));
+    goma.rotation.x = Math.PI / 2; goma.scale.set(1, 0.45, 1); this.fajo.add(goma); this.goma = goma;
+  }
+
+  #focoPrueba() {
+    const f = new THREE.Group(); f.position.set(-0.5, 0, -0.32); this.g.add(f);
+    const negro = new THREE.MeshStandardMaterial({ color: '#1a1a1e', roughness: 0.5, metalness: 0.6 });
+    const pie = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.03, 20), negro); pie.position.y = 0.015; f.add(pie);
+    const yugo = new THREE.Group(); yugo.position.y = 0.09; f.add(yugo);
+    const cabeza = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.09, 16), negro); cabeza.rotation.x = Math.PI / 2; yugo.add(cabeza);
+    this.lente = new THREE.Mesh(new THREE.CircleGeometry(0.03, 20), new THREE.MeshBasicMaterial({ color: '#222', toneMapped: false }));
+    this.lente.position.z = -0.046; this.lente.rotation.y = Math.PI; yugo.add(this.lente);
+    const geo = new THREE.ConeGeometry(0.5, 3, 24, 1, true); geo.translate(0, -1.5, 0); geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position, col = new Float32Array(pos.count * 4);
+    for (let i = 0; i < pos.count; i++) col.set([1, 1, 1, 0.45 * Math.pow(1 + pos.getZ(i) / 3, 1.8)], i * 4);
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 4));
+    this.haz = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false, fog: false }));
+    this.haz.visible = false; yugo.add(this.haz);
+    this.luzPrueba = new THREE.PointLight('#ffffff', 0, 4, 1.4); this.luzPrueba.position.set(0, 0.3, 0); f.add(this.luzPrueba);
+    this.yugo = yugo;
+  }
+
+  // ---------- estado ----------
+  empezar(partida) {
+    this.partida = partida;
+    this.d = nuevasDecisiones(partida);
+    this.pestana = 'oyentes';
+    this.cierre = null;
+    for (const h of this.hojasImpresas) if (!h.userData.colgado) h.removeFromParent();
+    this.hojasImpresas = this.hojasImpresas.filter(h => h.userData.colgado);
+    const n = partida.noche;
+    this.mensajes = n === 1
+      ? ['Te dejo la sala esta noche, a ver qué haces.', 'En el portátil eliges DJ, cartel y luces. En la hoja, los precios.', 'Y imprime el cartel, que sin cartel no viene ni el gato.']
+      : [comentarioTito(partida), `Esta semana tienes ${euros(partida.caja)} en caja. Ya puedes comprar láser y CO2.`, 'Ojo, que los DJs buenos han subido el caché.'];
+    this.repintar();
+  }
+
+  repintar() {
+    this.pantalla.pintar(c => this.#pintarPortatil(c));
+    this.papel.pintar(c => this.#pintarHoja(c));
+    this.movil.pintar(c => this.#pintarMovil(c));
+    // el fajo adelgaza con lo que vas comprometiendo
+    const queda = this.partida ? this.partida.caja - (this.cierre ? 0 : gastosPrevistos(this.partida, this.d)) : 0;
+    const n = Math.max(0, Math.min(60, Math.round(queda / 100)));
+    this.billetes.forEach((b, i) => { b.visible = i < n; });
+    this.goma.position.y = Math.max(0.002, n * 0.0022 * 0.5); this.goma.visible = n > 0;
+  }
+
+  get puedeAbrir() {
+    const d = this.d;
+    return !!(d && d.dj && d.impreso && gastosPrevistos(this.partida, d) <= this.partida.caja);
+  }
+
+  // ---------- portátil ----------
+  #pintarPortatil(c) {
+    const s = this.pantalla, W = s.W, H = s.H;
+    c.fillStyle = '#0d0e14'; c.fillRect(0, 0, W, H);
+    // pestañas
+    const tabs = [['oyentes', 'Oyentes'], ['cartel', 'Cartel'], ['luces', 'Mesa de luces']];
+    c.font = `600 36px ${SANS}`; c.textBaseline = 'middle';
+    let x = 30;
+    for (const [id, txt] of tabs) {
+      const w = c.measureText(txt).width + 56;
+      c.fillStyle = this.pestana === id ? '#eef0f5' : '#1c1e28'; rect(c, x, 18, w, 64, 10); c.fill();
+      c.fillStyle = this.pestana === id ? '#0d0e14' : '#9aa1b2'; c.fillText(txt, x + 28, 51);
+      s.boton(x, 18, w, 64, () => { this.pestana = id; this.#tic(); this.repintar(); });
+      x += w + 14;
+    }
+    c.fillStyle = '#9aa1b2'; c.font = `500 28px ${SANS}`; c.textAlign = 'right';
+    c.fillText(`Noche ${this.partida.noche} · Sala Cero`, W - 30, 51); c.textAlign = 'left';
+    c.fillStyle = '#1c1e28'; c.fillRect(0, 96, W, 2);
+    if (this.cierre) {
+      const k = this.cierre;
+      c.textAlign = 'center'; c.fillStyle = '#eef0f5'; c.font = `700 52px ${SANS}`;
+      c.fillText('Buenos días', W / 2, 250);
+      c.font = `500 36px ${SANS}`; c.fillStyle = '#9aa1b2';
+      c.fillText(`Anoche: ${k.asistencia} personas · ${euros(k.beneficio)} de ${k.beneficio >= 0 ? 'beneficio' : 'pérdida'}`, W / 2, 330);
+      c.fillText('El ticket de caja está en la impresora.', W / 2, 390);
+      c.fillText('Cuando quieras, sigue desde el teléfono.', W / 2, 450);
+      c.textAlign = 'left'; return;
+    }
+    if (this.pestana === 'oyentes') this.#pantallaOyentes(c, s);
+    else if (this.pestana === 'cartel') this.#pantallaCartel(c, s);
+    else this.#pantallaLuces(c, s);
+  }
+
+  #pantallaOyentes(c, s) {
+    const djs = DJS[Math.min(2, this.partida.noche)];
+    const w = (s.W - 60 - 40) / 3, y = 120, h = s.H - y - 30;
+    djs.forEach((dj, i) => {
+      const x = 30 + i * (w + 20), elegido = this.d.dj === dj.id;
+      c.fillStyle = elegido ? '#1f2a1f' : '#161821'; rect(c, x, y, w, h, 18); c.fill();
+      if (elegido) { c.strokeStyle = '#7dffb0'; c.lineWidth = 4; rect(c, x, y, w, h, 18); c.stroke(); }
+      // «foto»: un disco con sus iniciales
+      const cx = x + w / 2;
+      const grad = c.createLinearGradient(cx - 70, y + 30, cx + 70, y + 170);
+      grad.addColorStop(0, ['#ff2bd6', '#2b4cff', '#ffb02b'][i]); grad.addColorStop(1, '#1c1e28');
+      c.fillStyle = grad; c.beginPath(); c.arc(cx, y + 100, 70, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#fff'; c.font = `800 48px ${SANS}`; c.textAlign = 'center';
+      c.fillText(dj.nombre.split(' ').map(p => p[0]).join('').slice(0, 2), cx, y + 102);
+      c.font = `700 40px ${SANS}`; c.fillText(dj.nombre, cx, y + 210);
+      c.fillStyle = '#9aa1b2'; c.font = `500 30px ${SANS}`; c.fillText(ESTILO_TXT[dj.estilo], cx, y + 255);
+      c.fillStyle = '#eef0f5'; c.font = `700 34px ${SANS}`; c.fillText(`${miles(dj.oyentes)} oyentes/mes`, cx, y + 310);
+      c.fillStyle = '#ffd23b'; c.fillText(`Caché ${euros(dj.cache)}`, cx, y + 356);
+      c.fillStyle = '#9aa1b2'; c.font = `italic 500 27px ${SANS}`;
+      c.textAlign = 'left'; textoAjustado(c, dj.frase, x + 24, y + 405, w - 48, 34);
+      const est = estimarAsistencia(this.partida, { ...this.d, dj: dj.id });
+      c.fillStyle = '#7fb2ff'; c.font = `600 28px ${SANS}`; c.textAlign = 'center';
+      c.fillText(`Público estimado: ~${est}`, cx, y + h - 115);
+      c.fillStyle = elegido ? '#7dffb0' : '#eef0f5'; rect(c, x + 30, y + h - 85, w - 60, 62, 12); c.fill();
+      c.fillStyle = '#0d0e14'; c.font = `700 32px ${SANS}`; c.fillText(elegido ? 'Contratado ✓' : 'Contratar', cx, y + h - 54);
+      c.textAlign = 'left';
+      s.boton(x + 30, y + h - 85, w - 60, 62, () => {
+        this.d.dj = elegido ? null : dj.id;
+        if (this.d.impreso) { this.d.impreso = false; this.d.cartel = null; this.#decir('Has cambiado de DJ: hay que imprimir otro cartel.'); }
+        this.#tic(); this.repintar();
+      });
+    });
+  }
+
+  #pantallaCartel(c, s) {
+    const dj = djDe(this.partida, this.d);
+    if (!dj) {
+      c.fillStyle = '#9aa1b2'; c.font = `500 40px ${SANS}`; c.textAlign = 'center';
+      c.fillText('Primero contrata a un DJ en Oyentes.', s.W / 2, s.H / 2); c.textAlign = 'left'; return;
+    }
+    const th = 470, tw = th / PROPORCION, y = 125, gap = (s.W - 3 * tw) / 4;
+    CARTELES.forEach((k, i) => {
+      const x = gap + i * (tw + gap), elegido = this.d.cartel === k.id;
+      dibujarCartel(c, k.id, dj, this.partida.noche, x, y, tw, th);
+      c.strokeStyle = elegido ? '#7dffb0' : 'rgba(255,255,255,0.15)'; c.lineWidth = elegido ? 8 : 2; c.strokeRect(x, y, tw, th);
+      const enc = k.encaje[dj.estilo];
+      c.textAlign = 'center'; c.fillStyle = '#eef0f5'; c.font = `700 32px ${SANS}`;
+      c.fillText(`${k.nombre} · ${euros(k.coste)}`, x + tw / 2, y + th + 38);
+      c.fillStyle = enc > 1 ? '#7dffb0' : enc < 1 ? '#ff6b6b' : '#9aa1b2'; c.font = `600 28px ${SANS}`;
+      c.fillText(enc > 1 ? `Encaja con ${ESTILO_TXT[dj.estilo]}` : enc < 1 ? 'Choca con el estilo' : 'Neutro', x + tw / 2, y + th + 76);
+      c.textAlign = 'left';
+      s.boton(x, y, tw, th + 90, () => { if (this.d.impreso) return; this.d.cartel = k.id; this.#tic(); this.repintar(); }, { activo: !this.d.impreso });
+    });
+    // imprimir
+    const k = cartelDe(this.d), bx = s.W / 2 - 230, by = s.H - 78;
+    const listo = k && !this.d.impreso;
+    c.fillStyle = this.d.impreso ? '#1f2a1f' : listo ? '#eef0f5' : '#1c1e28'; rect(c, bx, by, 460, 60, 12); c.fill();
+    c.fillStyle = this.d.impreso ? '#7dffb0' : listo ? '#0d0e14' : '#5a6070'; c.font = `700 30px ${SANS}`; c.textAlign = 'center';
+    c.fillText(this.d.impreso ? 'Impreso ✓ · está en la impresora' : k ? `Imprimir cartel (${euros(k.coste)})` : 'Elige un cartel', s.W / 2, by + 31);
+    c.textAlign = 'left';
+    s.boton(bx, by, 460, 60, () => this.#imprimirCartel(), { activo: !!listo });
+  }
+
+  #pantallaLuces(c, s) {
+    const cols = [30, 250, 520, 760, 930, 1170];
+    c.fillStyle = '#9aa1b2'; c.font = `600 26px ${SANS}`;
+    ['Parte', 'Colores', 'Foco', 'Estrobo', 'Entrada', ''].forEach((t, i) => c.fillText(t, cols[i], 128));
+    const fila = 84, y0 = 160;
+    PARTES.forEach(([id, nombre], r) => {
+      const e = this.programa[id], y = y0 + r * fila;
+      c.fillStyle = r % 2 ? '#12141c' : '#161821'; c.fillRect(20, y, s.W - 40, fila - 8);
+      c.fillStyle = '#eef0f5'; c.font = `700 32px ${SANS}`; c.fillText(nombre, cols[0], y + 38);
+      // colores
+      const g = c.createLinearGradient(cols[1], 0, cols[1] + 220, 0); g.addColorStop(0, e.colores[0]); g.addColorStop(1, e.colores[1]);
+      c.fillStyle = g; rect(c, cols[1], y + 12, 220, 52, 10); c.fill();
+      s.boton(cols[1], y + 8, 220, 60, () => { const i = PALETAS_LUZ.findIndex(p => p[0] === e.colores[0] && p[1] === e.colores[1]); e.colores = [...PALETAS_LUZ[(i + 1) % PALETAS_LUZ.length]]; this.#tic(); this.repintar(); this.probar(id); });
+      // foco
+      const focos = ['wash', 'beam', ...(this.#tiene('laser') ? ['laser'] : [])];
+      this.#chip(c, s, cols[2], y + 12, 210, FOCOS[e.foco], () => { e.foco = focos[(focos.indexOf(e.foco) + 1) % focos.length]; this.probar(id); });
+      this.#chip(c, s, cols[3], y + 12, 140, e.estrobo ? 'Sí' : 'No', () => { e.estrobo = !e.estrobo; this.probar(id); }, e.estrobo);
+      const ents = Object.keys(ENTRADAS_LUZ);
+      this.#chip(c, s, cols[4], y + 12, 220, ENTRADAS_LUZ[e.entrada], () => { e.entrada = ents[(ents.indexOf(e.entrada) + 1) % ents.length]; });
+      this.#chip(c, s, cols[5], y + 12, 80, '▶', () => this.probar(id));
+    });
+    c.fillStyle = '#9aa1b2'; c.font = `italic 500 26px ${SANS}`;
+    const consejo = aciertoLuces(this.programa) > 0.8 ? 'El técnico: «Así me gusta. Haces y estrobo en los drops, calma en el break».'
+      : 'El técnico: «En los drops, haces y estrobo. En el break, baño de color y nada de estrobo».';
+    c.fillText(consejo, 30, s.H - 34);
+  }
+
+  #chip(c, s, x, y, w, txt, accion, on = false) {
+    c.fillStyle = on ? '#eef0f5' : '#232633'; rect(c, x, y, w, 52, 10); c.fill();
+    c.fillStyle = on ? '#0d0e14' : '#eef0f5'; c.font = `600 28px ${SANS}`; c.textAlign = 'center';
+    c.fillText(txt, x + w / 2, y + 27); c.textAlign = 'left';
+    s.boton(x, y - 4, w, 60, () => { accion(); this.#tic(); this.repintar(); });
+  }
+
+  #tiene(id) { return !!(this.partida.inventario[id] || this.d.compras[id]); }
+
+  // ---------- hoja ----------
+  #pintarHoja(c) {
+    const s = this.papel, W = s.W, H = s.H, d = this.d, P = this.partida;
+    c.fillStyle = '#f7f4ec'; c.fillRect(0, 0, W, H);
+    c.strokeStyle = 'rgba(80,120,200,0.25)'; c.lineWidth = 2;
+    for (let y = 150; y < H; y += 50) { c.beginPath(); c.moveTo(30, y); c.lineTo(W - 30, y); c.stroke(); }
+    c.strokeStyle = 'rgba(220,60,60,0.35)'; c.beginPath(); c.moveTo(90, 0); c.lineTo(90, H); c.stroke();
+    c.fillStyle = '#1e2a5a'; c.textBaseline = 'alphabetic';
+    c.font = `700 52px ${LETRA_MANO}`; c.fillText(`Víspera · noche ${P.noche}`, 110, 100);
+    let y = 185;
+    const linea = (titulo, opciones, actual, elegir, fmt = v => v) => {
+      c.fillStyle = '#1e2a5a'; c.font = `600 34px ${LETRA_MANO}`; c.fillText(titulo, 110, y);
+      let x = 110; y += 50;
+      opciones.forEach((o, i) => {
+        const txt = fmt(o, i), on = actual(o, i);
+        c.font = `500 32px ${LETRA_MANO}`;
+        const w = c.measureText(txt).width + 56;
+        c.strokeStyle = '#1e2a5a'; c.lineWidth = 3; c.strokeRect(x, y - 28, 30, 30);
+        if (on) { c.strokeStyle = '#c0392b'; c.lineWidth = 5; c.beginPath(); c.moveTo(x + 4, y - 14); c.lineTo(x + 13, y - 2); c.lineTo(x + 34, y - 36); c.stroke(); }
+        c.fillStyle = '#1e2a5a'; c.fillText(txt, x + 42, y);
+        s.boton(x - 6, y - 44, w + 6, 58, () => { elegir(o, i); this.#boli(); this.repintar(); });
+        x += w + 18;
+      });
+      y += 60;
+    };
+    linea('Entrada', ENTRADAS, v => d.entrada === v, v => { d.entrada = v; }, v => `${v} €`);
+    linea('Copa', COPAS, v => d.copa === v, v => { d.copa = v; }, v => `${v} €`);
+    linea('Promoción en redes', PROMOS, (v, i) => d.promo === i, (v, i) => { d.promo = i; }, v => v.coste ? `${v.coste} €` : 'nada');
+    c.fillStyle = '#1e2a5a'; c.font = `600 34px ${LETRA_MANO}`; c.fillText('Extra', 110, y); y += 50;
+    EXTRAS.forEach(e => {
+      const on = d.extra === e.id;
+      c.strokeStyle = '#1e2a5a'; c.lineWidth = 3; c.strokeRect(110, y - 28, 30, 30);
+      if (on) { c.strokeStyle = '#c0392b'; c.lineWidth = 5; c.beginPath(); c.moveTo(114, y - 14); c.lineTo(123, y - 2); c.lineTo(144, y - 36); c.stroke(); }
+      c.fillStyle = '#1e2a5a'; c.font = `500 30px ${LETRA_MANO}`;
+      c.fillText(e.nombre + (e.id === 'agua' ? ' (60 €)' : e.id === 'chupito' ? ' (1 €/persona)' : ''), 152, y);
+      s.boton(104, y - 44, W - 160, 56, () => { d.extra = e.id; this.#boli(); this.repintar(); });
+      y += 52;
+    });
+    y += 12;
+    const disponibles = EFECTOS.filter(e => e.nivel <= P.nivel && !P.inventario[e.id]);
+    c.fillStyle = '#1e2a5a'; c.font = `600 34px ${LETRA_MANO}`; c.fillText('Comprar', 110, y); y += 50;
+    if (!disponibles.length) { c.font = `500 30px ${LETRA_MANO}`; c.fillText('(nada nuevo este nivel)', 152, y); y += 52; }
+    disponibles.forEach(e => {
+      const on = !!d.compras[e.id];
+      c.strokeStyle = '#1e2a5a'; c.lineWidth = 3; c.strokeRect(110, y - 28, 30, 30);
+      if (on) { c.strokeStyle = '#c0392b'; c.lineWidth = 5; c.beginPath(); c.moveTo(114, y - 14); c.lineTo(123, y - 2); c.lineTo(144, y - 36); c.stroke(); }
+      c.fillStyle = '#1e2a5a'; c.font = `500 30px ${LETRA_MANO}`; c.fillText(`${e.nombre} (${euros(e.precio)})`, 152, y);
+      s.boton(104, y - 44, W - 160, 56, () => { if (on) delete d.compras[e.id]; else d.compras[e.id] = true; this.#boli(); this.repintar(); });
+      y += 52;
+    });
+    // cuentas al pie
+    const gastos = gastosPrevistos(P, d), queda = P.caja - gastos;
+    c.strokeStyle = '#1e2a5a'; c.lineWidth = 2; c.beginPath(); c.moveTo(110, H - 150); c.lineTo(W - 60, H - 150); c.stroke();
+    c.fillStyle = '#1e2a5a'; c.font = `600 32px ${LETRA_MANO}`;
+    c.fillText(`En caja ${euros(P.caja)}   ·   gastos ${euros(gastos)}`, 110, H - 102);
+    c.fillStyle = queda < 0 ? '#c0392b' : '#1e7a3a'; c.font = `700 38px ${LETRA_MANO}`;
+    c.fillText(queda < 0 ? `¡Faltan ${euros(-queda)}!` : `Quedan ${euros(queda)}`, 110, H - 50);
+  }
+
+  // ---------- teléfono ----------
+  #pintarMovil(c) {
+    const s = this.movil, W = s.W, H = s.H;
+    c.fillStyle = '#0b141a'; c.fillRect(0, 0, W, H);
+    c.fillStyle = '#1f2c34'; c.fillRect(0, 0, W, 90);
+    c.fillStyle = '#e9edef'; c.font = `700 34px ${SANS}`; c.fillText('Tito · Sala Cero', 30, 58);
+    let y = 120;
+    c.font = `500 26px ${SANS}`;
+    for (const m of this.mensajes.slice(-6)) {
+      const lineas = partir(c, m, W - 110);
+      const h = lineas.length * 34 + 26;
+      c.fillStyle = '#202c33'; rect(c, 24, y, W - 70, h, 14); c.fill();
+      c.fillStyle = '#e9edef'; lineas.forEach((l, i) => c.fillText(l, 42, y + 38 + i * 34));
+      y += h + 14;
+    }
+    // botón principal
+    const bx = 24, by = H - 150, bw = W - 48, bh = 120;
+    if (this.cierre) {
+      c.fillStyle = '#25d366'; rect(c, bx, by, bw, bh, 20); c.fill();
+      c.fillStyle = '#062b14'; c.font = `800 34px ${SANS}`; c.textAlign = 'center';
+      c.fillText(this.partida.noche > 2 ? 'Volver a empezar' : `Víspera de la noche ${this.partida.noche}`, W / 2, by + 70); c.textAlign = 'left';
+      s.boton(bx, by, bw, bh, () => { this.#tic(); this.alSiguiente?.(); });
+      return;
+    }
+    const ok = this.puedeAbrir;
+    c.fillStyle = ok ? '#25d366' : '#2a3942'; rect(c, bx, by, bw, bh, 20); c.fill();
+    c.fillStyle = ok ? '#062b14' : '#8696a0'; c.font = `800 40px ${SANS}`; c.textAlign = 'center';
+    c.fillText('ABRIR PUERTAS', W / 2, by + 58);
+    if (!ok) {
+      const falta = !this.d.dj ? 'Falta contratar DJ' : !this.d.impreso ? 'Falta imprimir el cartel' : 'No llega el dinero';
+      c.font = `500 24px ${SANS}`; c.fillText(falta, W / 2, by + 96);
+    }
+    c.textAlign = 'left';
+    s.boton(bx, by, bw, bh, () => { this.#tic(); this.alAbrir?.(this.d, this.programa); }, { activo: ok });
+  }
+
+  #decir(m) { this.mensajes.push(m); this.motor.tic?.(1400); }
+  #tic() { this.motor.tic?.(); }
+  #boli() { this.motor.boli?.(); }
+
+  // ---------- impresora ----------
+  #imprimirCartel() {
+    const k = cartelDe(this.d), dj = djDe(this.partida, this.d);
+    if (!k || !dj) return;
+    this.d.impreso = true;
+    const tex = new THREE.CanvasTexture(lienzoCartel(k.id, dj, this.partida.noche)); tex.colorSpace = THREE.SRGBColorSpace;
+    const ancho = 0.21, alto = ancho * PROPORCION;
+    this.#imprimir(new THREE.Mesh(new THREE.PlaneGeometry(ancho, alto), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, side: THREE.DoubleSide })), alto);
+    this.cartelTextura = tex;
+    this.#decir('Buen cartel. Cógelo y pégalo donde quieras (botón de agarre).');
+    this.repintar();
+  }
+
+  imprimirTicket(cierre) {
+    const s = new Superficie({ ancho: 0.08, alto: 0.3, px: 400, nombre: 'ticket' });
+    s.pintar(c => pintarTicket(c, s, cierre, this.partida));
+    s.malla.material = new THREE.MeshStandardMaterial({ map: s.tex, roughness: 0.9, side: THREE.DoubleSide });
+    this.#imprimir(s.malla, 0.3);
+  }
+
+  #imprimir(malla, largo) {
+    // la hoja sale de la ranura hacia el jugador, tumbada sobre la bandeja
+    malla.rotation.x = -Math.PI / 2 + 0.25;
+    malla.userData.agarrable = true;
+    this.impresora.add(malla);
+    this.hojasImpresas.push(malla);
+    this.impresion = { malla, t: 0, dur: 2.6, largo };
+    this.motor.impresora?.(2.6);
+  }
+
+  // ---------- foco de prueba ----------
+  probar(parte) { this.prueba = { escena: this.programa[parte], t: 0, dur: 3.2 }; }
+
+  // ---------- agarrar papeles (botón de agarre) ----------
+  agarrar(mando) {
+    const p = mando.getWorldPosition(new THREE.Vector3());
+    let mejor = null, dmin = 0.18;
+    for (const h of this.hojasImpresas) {
+      if (this.impresion?.malla === h) continue;
+      const d = h.getWorldPosition(new THREE.Vector3()).distanceTo(p);
+      if (d < dmin) { dmin = d; mejor = h; }
+    }
+    if (mejor) { mando.attach(mejor); this.agarres.set(mando, mejor); this.#tic(); }
+  }
+  soltar(mando) {
+    const h = this.agarres.get(mando); if (!h) return;
+    this.g.attach(h); h.userData.colgado = true; this.agarres.delete(mando);
+  }
+
+  // ---------- por fotograma ----------
+  paso(dt, puntas) {
+    this.toques.paso(puntas, dt);
+    if (this.impresion) {
+      const im = this.impresion; im.t += dt;
+      const k = Math.min(1, im.t / im.dur);
+      // sale de la ranura y cae sobre la bandeja
+      im.malla.position.set(0, 0.1 - 0.085 * k * k, 0.13 + im.largo * 0.5 * k);
+      im.malla.rotation.x = -Math.PI / 2 + 0.45 * (1 - k) + 0.02;
+      this.ledImpresora.material.color.set(Math.floor(im.t * 6) % 2 ? '#ffb02b' : '#3bff7a');
+      if (k >= 1) { this.impresion = null; this.ledImpresora.material.color.set('#3bff7a'); }
+    }
+    // foco de prueba
+    const pr = this.prueba;
+    if (pr) {
+      pr.t += dt;
+      const e = pr.escena, fase = (pr.t * 2.1) % 1;
+      const a = new THREE.Color(e.colores[0]), b = new THREE.Color(e.colores[1]);
+      const col = a.clone().lerp(b, 0.5 + 0.5 * Math.sin(pr.t * 3));
+      let k = e.entrada === 'fade' ? Math.min(1, pr.t / 0.8) : 1;
+      if (e.entrada === 'blackout' && pr.t < 0.35) k = 0;
+      const estrobo = e.estrobo && fase < 0.12 ? 1 : 0;
+      const beam = e.foco === 'wash' ? 0.25 : 1;
+      this.haz.visible = true;
+      this.haz.material.color.copy(col).multiplyScalar(k * beam + estrobo);
+      this.lente.material.color.copy(col).multiplyScalar(0.4 + k);
+      this.luzPrueba.color.copy(col); this.luzPrueba.intensity = k * (e.foco === 'wash' ? 4 : 1.5) + estrobo * 6;
+      this.yugo.rotation.set(-0.9 + 0.3 * Math.sin(pr.t * (e.foco === 'wash' ? 0.8 : 2)), 0.6 * Math.sin(pr.t * 1.3), 0);
+      if (pr.t > pr.dur) { this.prueba = null; this.haz.visible = false; this.luzPrueba.intensity = 0; this.lente.material.color.set('#222'); }
+    }
+  }
+
+  // tras la noche: Tito comenta y la impresora saca el ticket de caja
+  amanecer(partida, cierre) {
+    this.partida = partida; this.cierre = cierre;
+    for (const h of this.hojasImpresas) if (!h.userData.colgado) h.removeFromParent();
+    this.hojasImpresas = this.hojasImpresas.filter(h => h.userData.colgado);
+    this.mensajes = [comentarioCierre(cierre), `Caja: ${euros(partida.caja)}. Te dejo el ticket en la impresora.`];
+    if (partida.noche > 2) this.mensajes.push('Lo de la nave va en serio. Pronto te cuento (fin del corte de prueba).');
+    this.imprimirTicket(cierre);
+    this.repintar();
+  }
+
+  clic(ray) { return this.toques.clic(ray); }
+}
+
+function partir(c, texto, ancho) {
+  const out = []; let l = '';
+  for (const p of texto.split(' ')) { const t = l ? l + ' ' + p : p; if (c.measureText(t).width > ancho && l) { out.push(l); l = p; } else l = t; }
+  if (l) out.push(l); return out;
+}
+
+function comentarioTito(partida) {
+  const u = partida.historial[partida.historial.length - 1];
+  if (!u) return 'Vamos allá.';
+  if (u.asistencia >= 140) return `La semana pasada se llenó (${u.asistencia} personas). La gente aún habla de ello.`;
+  if (u.asistencia < 70) return `La semana pasada vinieron ${u.asistencia}. Hay que darle una vuelta al cartel o al precio.`;
+  return `La semana pasada vinieron ${u.asistencia}. No está mal, pero se puede llenar.`;
+}
+function comentarioCierre(c) {
+  if (c.beneficio > 1500 && c.precision > 0.8) return 'Qué nochón. Así se hace.';
+  if (c.beneficio > 0) return `Cerramos en positivo: ${euros(c.beneficio)}.`;
+  return `Hemos perdido ${euros(-c.beneficio)}. Toca ajustar.`;
+}
+
+function pintarTicket(c, s, cierre, partida) {
+  const W = s.W, H = s.H;
+  c.fillStyle = '#fbfaf6'; c.fillRect(0, 0, W, H);
+  c.fillStyle = '#222'; c.textAlign = 'center';
+  c.font = '700 30px "Courier New", monospace'; c.fillText('SALA CERO', W / 2, 50);
+  c.font = '500 20px "Courier New", monospace'; c.fillText(`Caja de la noche ${partida.noche - 1}`, W / 2, 80);
+  c.fillText('--------------------------', W / 2, 106);
+  c.textAlign = 'left'; let y = 140;
+  c.font = '500 19px "Courier New", monospace';
+  for (const l of cierre.lineas) {
+    const t = l.t.length > 22 ? l.t.slice(0, 21) + '.' : l.t;
+    c.fillText(t, 18, y); c.textAlign = 'right'; c.fillText(euros(l.v), W - 18, y); c.textAlign = 'left'; y += 30;
+  }
+  c.textAlign = 'center'; c.fillText('--------------------------', W / 2, y); y += 36;
+  c.font = '700 26px "Courier New", monospace';
+  c.fillText(`${cierre.beneficio >= 0 ? 'BENEFICIO' : 'PÉRDIDA'} ${euros(cierre.beneficio)}`, W / 2, y); y += 44;
+  c.font = '500 19px "Courier New", monospace';
+  c.fillText(`Público ${cierre.asistencia} / 150`, W / 2, y); y += 28;
+  c.fillText(`Batería ${Math.round(cierre.precision * 100)} %  Luces ${Math.round(cierre.luces * 100)} %`, W / 2, y); y += 28;
+  c.fillText(`Energía media ${Math.round(cierre.energiaMedia * 100)} %`, W / 2, y); y += 28;
+  const flecha = cierre.repDespues >= cierre.repAntes ? '▲' : '▼';
+  c.fillText(`Reputación ${cierre.repAntes.toFixed(2)} ${flecha} ${cierre.repDespues.toFixed(2)}`, W / 2, y); y += 40;
+  c.fillText(`EN CAJA ${euros(partida.caja)}`, W / 2, y);
+  c.font = '500 16px "Courier New", monospace'; c.fillText('Gracias por su visita', W / 2, H - 30);
+}
