@@ -58,7 +58,7 @@ export class Toques {
         const prev = this.previo.get(k);
         if (prev && this.espera === 0 && prev.z > 0 && l.z <= 0 && l.z > -0.06) {
           const u = l.x / s.ancho + 0.5, v = l.y / s.alto + 0.5;
-          if (u >= 0 && u <= 1 && v >= 0 && v <= 1 && s.tocar(u, v)) { toco = p; this.espera = 0.22; }
+          if (u >= 0 && u <= 1 && v >= 0 && v <= 1 && s.tocar(u, v)) { toco = p; this.espera = s.rapido ? 0.06 : 0.22; }
         }
         if (prev) prev.copy(l); else this.previo.set(k, l.clone());
       }

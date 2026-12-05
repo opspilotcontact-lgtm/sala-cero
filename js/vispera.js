@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { Superficie, Toques, textoAjustado, rect } from './ui.js';
 import { dibujarCartel, lienzoCartel, PROPORCION } from './carteles.js';
+import { eventoDe, opcionDe } from './economia.js';
+import { EstudioUI } from './estudio_ui.js';
 import { DJS, CARTELES, ENTRADAS, COPAS, PROMOS, EXTRAS, EFECTOS, nuevasDecisiones, djDe, cartelDe,
   gastosPrevistos, estimarAsistencia, euros, miles, aciertoLuces } from './economia.js';
 import { FOCOS, ENTRADAS as ENTRADAS_LUZ, PROGRAMA_BASE } from './luces.js';
@@ -45,6 +47,7 @@ export class Vispera {
     this.luzRM = new THREE.HemisphereLight('#ffffff', '#555555', 1.4); g.add(this.luzRM);
 
     this.#portatil(); this.#hoja(); this.#telefono(); this.#impresora(); this.#billetes(); this.#focoPrueba();
+    this.estudio = new EstudioUI(this); this.estudio.visible = false;
     // flecha que flota sobre lo siguiente que hay que tocar
     this.flecha = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.045, 16), new THREE.MeshBasicMaterial({ color: '#ffd23b', toneMapped: false }));
     this.flecha.rotation.x = Math.PI; this.g.add(this.flecha);
@@ -96,7 +99,7 @@ export class Vispera {
   }
 
   #billetes() {
-    this.fajo = new THREE.Group(); this.fajo.position.set(-0.08, 0, 0.2); this.fajo.rotation.y = 0.3; this.g.add(this.fajo);
+    this.fajo = new THREE.Group(); this.fajo.position.set(-0.2, 0, 0.3); this.fajo.rotation.y = 0.3; this.g.add(this.fajo);
     const geo = new THREE.BoxGeometry(0.15, 0.0022, 0.072);
     const mat = new THREE.MeshStandardMaterial({ color: '#7fa86a', roughness: 0.8 });
     this.billetes = [];
@@ -141,10 +144,23 @@ export class Vispera {
     this.mensajes = n === 1
       ? ['Te dejo la sala esta noche, a ver qué haces.', 'En el portátil eliges DJ, cartel y luces. En la hoja, los precios.', 'Y imprime el cartel, que sin cartel no viene ni el gato.']
       : [comentarioTito(partida), `Esta semana tienes ${euros(partida.caja)} en caja. Ya puedes comprar láser y CO2.`, 'Ojo, que los DJs buenos han subido el caché.'];
+    const ev = eventoDe(this.d);
+    if (ev) this.mensajes.push('Una cosa más: ' + ev.texto.charAt(0).toLowerCase() + ev.texto.slice(1));
     this.repintar();
   }
 
+  // para el estudio
+  tic() { this.motor.tic?.(); }
+  decir(m) { this.#decir(m); this.repintar(); }
+  get dj() { return this.partida && this.d ? djDe(this.partida, this.d) : null; }
+  tecla(code) {
+    const m = /^Digit([1-6])$/.exec(code);
+    if (m && this.pestana === 'estudio' && !this.cierre) { this.estudio.tocar(+m[1] - 1); return true; }
+    return false;
+  }
+
   repintar() {
+    this.estudio.visible = this.pestana === 'estudio' && !this.cierre;
     this.pantalla.pintar(c => this.#pintarPortatil(c));
     this.papel.pintar(c => this.#pintarHoja(c));
     this.movil.pintar(c => this.#pintarMovil(c));
@@ -157,7 +173,7 @@ export class Vispera {
 
   get puedeAbrir() {
     const d = this.d;
-    return !!(d && d.dj && d.impreso && gastosPrevistos(this.partida, d) <= this.partida.caja);
+    return !!(d && d.dj && d.impreso && (!d.evento || d.evento.opcion) && gastosPrevistos(this.partida, d) <= this.partida.caja);
   }
 
   // ---------- portátil ----------
@@ -165,7 +181,7 @@ export class Vispera {
     const s = this.pantalla, W = s.W, H = s.H;
     c.fillStyle = '#0d0e14'; c.fillRect(0, 0, W, H);
     // pestañas
-    const tabs = [['oyentes', 'Oyentes'], ['cartel', 'Cartel'], ['luces', 'Mesa de luces']];
+    const tabs = [['oyentes', 'Oyentes'], ['cartel', 'Cartel'], ['luces', 'Mesa de luces'], ['estudio', 'Estudio']];
     c.font = `600 36px ${SANS}`; c.textBaseline = 'middle';
     let x = 30;
     for (const [id, txt] of tabs) {
@@ -191,6 +207,7 @@ export class Vispera {
     }
     if (this.pestana === 'oyentes') this.#pantallaOyentes(c, s);
     else if (this.pestana === 'cartel') this.#pantallaCartel(c, s);
+    else if (this.pestana === 'estudio') this.estudio.pintar(c, s);
     else this.#pantallaLuces(c, s);
   }
 
@@ -360,7 +377,8 @@ export class Vispera {
     c.fillStyle = '#e9edef'; c.font = `700 34px ${SANS}`; c.fillText('Tito · Sala Cero', 30, 58);
     let y = 120;
     c.font = `500 26px ${SANS}`;
-    const tope = this.cierre ? H - 170 : H - 330;
+    const ev = !this.cierre && eventoDe(this.d), pendiente = ev && !this.d.evento.opcion;
+    const tope = this.cierre ? H - 170 : pendiente ? H - 500 : H - 340;
     // los mensajes más nuevos abajo; si no caben, se ven los últimos
     const bloques = this.mensajes.map(m => partir(c, m, W - 110));
     let total = 0, desde = bloques.length;
@@ -383,22 +401,37 @@ export class Vispera {
     }
     const ok = this.puedeAbrir;
     // lista de pasos
+    // imprevisto: dos respuestas
+    if (pendiente) {
+      ['a', 'b'].forEach((k, i) => {
+        const x = 24 + i * ((W - 60) / 2 + 12), w = (W - 60) / 2, y = H - 480, h = 150;
+        c.fillStyle = '#005c4b'; rect(c, x, y, w, h, 16); c.fill();
+        c.fillStyle = '#e9edef'; c.font = `600 25px ${SANS}`;
+        partir(c, ev[k].texto, w - 30).slice(0, 4).forEach((l, j) => c.fillText(l, x + 16, y + 40 + j * 32));
+        s.boton(x, y, w, h, () => {
+          this.d.evento.opcion = k; this.#tic();
+          this.mensajes.push(`Tú: ${ev[k].texto}`); this.#decir(ev[k].nota + '.');
+          this.repintar();
+        });
+      });
+    }
     const pasos = [[!!this.d.dj, 'DJ contratado'], [!!this.d.impreso, 'Cartel impreso'],
+      ...(ev ? [[!!this.d.evento.opcion, 'Imprevisto resuelto']] : []),
       [gastosPrevistos(this.partida, this.d) <= this.partida.caja, 'Las cuentas cuadran']];
     c.font = `600 28px ${SANS}`;
     pasos.forEach(([hecho, txt], i) => {
-      const y = H - 300 + i * 44;
+      const y = H - 310 + i * 40;
       c.fillStyle = hecho ? '#25d366' : '#8696a0'; c.fillText(hecho ? '✓' : '○', 34, y); c.fillText(txt, 74, y);
     });
     c.fillStyle = ok ? '#25d366' : '#2a3942'; rect(c, bx, by, bw, bh, 20); c.fill();
     c.fillStyle = ok ? '#062b14' : '#8696a0'; c.font = `800 40px ${SANS}`; c.textAlign = 'center';
     c.fillText('ABRIR PUERTAS', W / 2, by + 58);
     if (!ok) {
-      const falta = !this.d.dj ? 'Falta contratar DJ' : !this.d.impreso ? 'Falta imprimir el cartel' : 'No llega el dinero';
+      const falta = !this.d.dj ? 'Falta contratar DJ' : !this.d.impreso ? 'Falta imprimir el cartel' : pendiente ? 'Contesta a Tito' : 'No llega el dinero';
       c.font = `500 24px ${SANS}`; c.fillText(falta, W / 2, by + 96);
     }
     c.textAlign = 'left';
-    s.boton(bx, by, bw, bh, () => { this.#tic(); this.alAbrir?.(this.d, this.programa); }, { activo: ok });
+    s.boton(bx, by, bw, bh, () => { this.#tic(); this.estudio.parar(); this.alAbrir?.(this.d, this.programa); }, { activo: ok });
   }
 
   #decir(m) { this.mensajes.push(m); this.motor.tic?.(1400); }
@@ -465,6 +498,7 @@ export class Vispera {
 
   paso(dt, puntas) {
     this.toques.paso(puntas, dt);
+    this.estudio.paso();
     this.reloj = (this.reloj || 0) + dt;
     const pend = this.#pasoPendiente();
     this.flecha.visible = !!pend && !this.impresion;

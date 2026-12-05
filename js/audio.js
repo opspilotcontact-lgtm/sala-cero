@@ -384,6 +384,55 @@ export class Motor {
     g.connect(this.baseVol); g.connect(this.envioBase);
   }
 
+  // ---------- instrumentos del estudio ----------
+  // p: { brillo, dist, eco, sala } (0..2) · tipo: guitarra | piano | synth
+  instrumento(tipo, t, f, dur, p = {}) {
+    if (!this.ctx) return;
+    const ctx = this.ctx, brillo = p.brillo ?? 1, dist = p.dist ?? 1;
+    const g = ctx.createGain();
+    const salida = ctx.createGain(); salida.gain.value = 1;
+    g.connect(salida);
+    salida.connect(this.baseVol);
+    const eco = ctx.createGain(); eco.gain.value = [0, 0.35, 0.8][p.eco ?? 1]; salida.connect(eco).connect(this.eco);
+    const sala = ctx.createGain(); sala.gain.value = [0.05, 0.35, 1][p.sala ?? 1]; salida.connect(sala).connect(this.envioBase);
+    if (tipo === 'guitarra') {
+      // power chord: raíz, quinta y octava; púa + saturación + pantalla de amplificador
+      const pico = [0.09, 0.07, 0.055][dist];
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(pico, t + 0.004);
+      g.gain.exponentialRampToValueAtTime(pico * 0.5, t + 0.12); g.gain.setValueAtTime(pico * 0.5, t + dur * 0.85);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.08);
+      const pre = ctx.createGain(); pre.gain.value = [0.8, 2.5, 6][dist];
+      for (const [k, d] of [[1, -6], [1.5, 5], [2, 0]]) { const o = this.#osc('sawtooth', f * k, t, dur + 0.1); o.detune.value = d; o.connect(pre); }
+      const caja = this.#filtro('lowpass', [1800, 3200, 5500][brillo], 1.1);
+      const medio = this.#filtro('peaking', 900, 1); medio.gain.value = 4;
+      pre.connect(dist ? this.#saturar(dist === 2) : this.#filtro('highpass', 80)).connect(medio).connect(caja).connect(g);
+    } else if (tipo === 'piano') {
+      // piano eléctrico: senos con armónicos que se apagan antes que la fundamental
+      const pico = 0.14;
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(pico, t + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(0.6, dur * 1.6));
+      const mezcla = ctx.createGain(); mezcla.gain.value = 1;
+      for (const [k, a, caida] of [[1, 1, 2], [2, 0.35 + 0.2 * brillo, 0.6], [3, 0.08 + 0.12 * brillo, 0.3], [7, 0.04 * brillo, 0.08]]) {
+        const ga = ctx.createGain(); this.#env(ga, t, a, 0.002, caida);
+        this.#osc('sine', f * k, t, Math.max(0.6, dur * 1.6)).connect(ga).connect(mezcla);
+      }
+      if (dist) { const pre = ctx.createGain(); pre.gain.value = 1 + dist * 1.5; mezcla.connect(pre).connect(this.#saturar(dist === 2)).connect(g); }
+      else mezcla.connect(g);
+    } else {
+      // synth: dos sierras desafinadas + sub cuadrada, filtro con envolvente resonante
+      const pico = 0.08;
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(pico, t + 0.006);
+      g.gain.setValueAtTime(pico, t + dur * 0.8); g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.12);
+      const lp = this.#filtro('lowpass', 400, 7);
+      const alto = [1400, 3200, 7000][brillo];
+      lp.frequency.setValueAtTime(alto, t); lp.frequency.exponentialRampToValueAtTime(Math.max(200, alto * 0.18), t + dur + 0.1);
+      for (const d of [-9, 9]) { const o = this.#osc('sawtooth', f, t, dur + 0.15); o.detune.value = d; o.connect(lp); }
+      const sub = ctx.createGain(); sub.gain.value = 0.4; this.#osc('square', f / 2, t, dur + 0.15).connect(sub).connect(lp);
+      if (dist) { const pre = ctx.createGain(); pre.gain.value = 1 + dist * 2; lp.connect(pre).connect(this.#saturar(dist === 2)).connect(g); }
+      else lp.connect(g);
+    }
+  }
+
   // sonidos de la víspera
   tic(f = 2200) {
     if (!this.ctx) return; const t = this.ahora;

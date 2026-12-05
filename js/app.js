@@ -13,6 +13,7 @@ import { Panel } from './panel.js';
 import { Luces, PROGRAMA_BASE } from './luces.js';
 import { Vispera } from './vispera.js';
 import { Climax } from './climax.js';
+import { capaActiva } from './estudio.js';
 import { nuevaPartida, abrirPuertas, cerrarNoche, aplicarCierre } from './economia.js';
 
 const $ = id => document.getElementById(id);
@@ -103,6 +104,8 @@ function abrirLaNoche(decisiones, programa) {
   J.programa = JSON.parse(JSON.stringify(programa));
   J.puertas = abrirPuertas(J.partida, J.decisiones);
   J.temas = setlist(J.puertas.estilo, J.partida.noche);
+  // tu capa del estudio suena en todos los temas de la noche (y la sala lo agradece)
+  if (capaActiva(J.partida.estudio)) { for (const t of J.temas) t.capa = J.partida.estudio; J.puertas.energiaInicial += 0.04; }
   luces.programa = J.programa; luces.inv = J.puertas.inventario;
   sala.configurar({ asistencia: J.puertas.asistencia, humo: !!J.puertas.inventario.humo, cartel: vispera.cartelTextura, pantallas: !!J.puertas.inventario.pantallas });
   climax.reiniciar(); J.climaxVisto = null;
@@ -345,6 +348,7 @@ function leerBotones() {
 // ---------- escritorio (PC) ----------
 addEventListener('keydown', e => {
   if (e.repeat) return;
+  if (escritorio.visible && vispera.tecla(e.code)) { e.preventDefault(); return; }
   const pieza = TECLAS[e.code];
   if (pieza && mundo.visible) { e.preventDefault(); if (motor.ctx) bateria.golpear(pieza, 0.85); return; }
   if (e.code === 'KeyC' && motor.ctx && ['listo', 'entreTemas'].includes(J.estado)) empezarCalibracion();

@@ -1,3 +1,4 @@
+import { bajoActivo, frecuenciaRiff, duracionPasos } from './estudio.js';
 // Los temas: un solo motor con 3 estilos (techno, house y hard techno). Todos tienen las mismas partes
 // (intro, subida, drop, break, drop final y final), así la mesa de luces sirve para cualquiera.
 // Cada tema trae su tempo, su tonalidad, la base (sin batería) y la partitura que toca el jugador.
@@ -40,9 +41,9 @@ function patronAcid(semilla) {
 }
 
 // progresiones de 4 compases: raíz del bajo (Hz) y acorde (Hz)
-const nota = n => 440 * Math.pow(2, (n - 69) / 12);       // MIDI → Hz
+export const nota = n => 440 * Math.pow(2, (n - 69) / 12);       // MIDI → Hz
 const acorde = (raiz, tipo) => (tipo === 'm' ? [0, 3, 7] : [0, 4, 7]).map(i => nota(raiz + i));
-const PROGRESIONES = {
+export const PROGRESIONES = {
   am: [[45, 'm'], [45, 'm'], [41, 'M'], [43, 'M']],         // La m · Fa · Sol
   dm: [[50, 'm'], [46, 'M'], [48, 'M'], [45, 'm']],         // Re m · Si b · Do · La m
   fm: [[41, 'm'], [44, 'M'], [39, 'M'], [41, 'm']],         // Fa m · La b · Mi b · Fa m
@@ -53,7 +54,7 @@ export function crearTema({ titulo, estilo = 'techno', tono = 'am', variante = 0
   const bpm = ESTILOS[estilo].bpm, beat = 60 / bpm, paso = beat / 4;
   let acum = 0;
   const secciones = ESTRUCTURA.map(s => { const r = { ...s, inicio: acum, fin: acum + s.compases * 16 }; acum = r.fin; return r; });
-  const prog = PROGRESIONES[tono].map(([r, t]) => ({ bajo: nota(r - 12), acorde: acorde(r + 12, t), arp: acorde(r + 24, t) }));
+  const prog = PROGRESIONES[tono].map(([r, t]) => ({ bajo: nota(r - 12), acorde: acorde(r + 12, t), arp: acorde(r + 24, t), raiz: r + 12, menor: t === 'm' }));
   const tema = {
     titulo, estilo, variante, estiloNombre: ESTILOS[estilo].nombre, bpm, beat, paso, secciones, total: acum, prog,
     duracion: acum * paso,
@@ -158,7 +159,9 @@ export class Base {
     else if (s.id === 'drop') corte = 950;
     else if (s.id === 'drop2') corte = 1450;
     else if (s.id === 'final' && c < 6) corte = 800 * (1 - avance) + 200;
-    if (corte) {
+    const capa = T.capa, propio = capa && bajoActivo(capa) && drop;
+    if (corte && propio) { if (capa.bajo[i]) m.bajo(t, ch.bajo * (capa.bajo[i] === 2 ? 2 : 1), T.paso * 1.4, corte * 1.1, DUROS.has(est)); }
+    else if (corte) {
       if (est === 'house') { if (sub === 2 || (drop && i === 7)) m.bajo(t, ch.bajo * (i === 7 ? 2 : 1), T.paso * 1.6, corte * 0.8); }
       else if (est === 'hard') { if (sub !== 0) m.bajo(t, ch.bajo, T.paso * 0.7, corte * 1.2, true); }    // retumbe
       else if (est === 'industrial') { if (sub !== 0) m.rumble(t, ch.bajo, T.paso * 0.85, corte); }
@@ -197,6 +200,13 @@ export class Base {
       }
       else if (est === 'acid') { if (s.id === 'drop2' && i === 0 && c % 4 === 0) m.stabDuro(t, ch.acorde, 3600); }
       else if (i === 6 || i === 14 || (s.id === 'drop2' && i === 10)) m.stab(t, ch.acorde, s.id === 'drop2' ? 3400 : 2400);
+    }
+
+    // tu capa del estudio: en los drops, en la segunda mitad de la subida y al principio del final
+    if (capa && capa.riff[i] >= 0 && (drop || (s.id === 'subida' && c >= 4) || (s.id === 'final' && c < 4))) {
+      const vol = s.id === 'subida' ? 0.6 : 1;
+      m.instrumento(capa.instrumento, t, frecuenciaRiff(capa, capa.riff[i], ch), T.paso * duracionPasos(capa.riff, i) * 0.95,
+        { brillo: capa.brillo, dist: capa.dist, eco: Math.round(capa.eco * vol), sala: capa.sala });
     }
 
     // colchón en la intro y en el break

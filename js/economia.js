@@ -44,13 +44,41 @@ export const EFECTOS = [
   { id: 'pantallas', nombre: 'Pantallas 360°', nivel: 2, precio: 1500, nota: 'Las paredes pasan a ser pantalla' },
 ];
 
+// imprevistos: cada víspera Tito plantea uno con dos salidas
+// opción: coste (pagas antes de abrir) · publico (×) · energia (+) · costeCopa · aforo (máximo) · invitados (entradas gratis)
+export const EVENTOS = [
+  { id: 'rider', texto: 'El DJ ha mandado su rider: quiere cava y fruta en cabina.',
+    a: { texto: 'Se lo pongo (80 €)', coste: 80, energia: 0.06, nota: 'DJ contento: la sala arranca más arriba' },
+    b: { texto: 'Agua y gracias', energia: -0.05, nota: 'El DJ sale algo frío' } },
+  { id: 'lluvia', texto: 'Dan lluvia para el sábado. La cola se va a mojar.',
+    a: { texto: 'Alquilo carpa (150 €)', coste: 150, nota: 'Nadie se va de la cola' },
+    b: { texto: 'Me la juego', publico: 0.85, nota: 'Un 15 % menos de público' } },
+  { id: 'influencer', texto: 'Una influencer quiere entrar gratis con 5 amigos y subir stories.',
+    a: { texto: 'Que pasen', invitados: 6, publico: 1.12, nota: '6 entradas gratis, +12 % de público' },
+    b: { texto: 'Que paguen', nota: 'Todo igual' } },
+  { id: 'vecinos', texto: 'Los vecinos se quejaron del ruido. Amenazan con llamar.',
+    a: { texto: 'Insonorizo la puerta (200 €)', coste: 200, nota: 'Puedes darle caña' },
+    b: { texto: 'Bajo el volumen al final', energia: -0.07, nota: 'La sala se enfría un poco' } },
+  { id: 'bebidas', texto: 'El de las bebidas ofrece un lote barato si pago hoy.',
+    a: { texto: 'Compro el lote (100 €)', coste: 100, costeCopa: 1, nota: 'Cada copa te cuesta 1 € en vez de 2' },
+    b: { texto: 'No, gracias', nota: 'Todo igual' } },
+  { id: 'portero', texto: 'Para aforo completo falta un portero esta noche.',
+    a: { texto: 'Lo contrato (120 €)', coste: 120, nota: 'Aforo completo: 150' },
+    b: { texto: 'Sin portero', aforo: 110, nota: 'Como mucho entran 110' } },
+];
+export const eventoDe = d => EVENTOS.find(e => e.id === d.evento?.id) || null;
+export const opcionDe = d => { const e = eventoDe(d); return e && d.evento.opcion ? e[d.evento.opcion] : {}; };
+
 export function nuevaPartida() {
-  return { noche: 1, caja: CAJA_INICIAL, reputacion: 1.0, nivel: 1, inventario: {}, historial: [] };
+  return { noche: 1, caja: CAJA_INICIAL, reputacion: 1.0, nivel: 1, inventario: {}, historial: [], eventos: [] };
 }
 
-// decisiones por defecto de una víspera
+// decisiones por defecto de una víspera (con su imprevisto, sin repetir los ya vistos)
 export function nuevasDecisiones(partida) {
-  return { dj: null, cartel: null, impreso: false, entrada: 12, copa: 8, promo: 0, extra: 'nada', compras: {} };
+  const vistos = partida.eventos || [];
+  const libres = EVENTOS.filter(e => !vistos.includes(e.id));
+  const ev = (libres.length ? libres : EVENTOS)[Math.floor(Math.random() * (libres.length || EVENTOS.length))];
+  return { dj: null, cartel: null, impreso: false, entrada: 12, copa: 8, promo: 0, extra: 'nada', compras: {}, evento: { id: ev.id, opcion: null } };
 }
 
 export const djDe = (partida, d) => DJS[Math.min(2, partida.noche)].find(x => x.id === d.dj) || null;
@@ -63,6 +91,7 @@ export function gastosPrevistos(partida, d) {
   for (const id of Object.keys(d.compras)) g += EFECTOS.find(e => e.id === id).precio;
   const extra = EXTRAS.find(e => e.id === d.extra);
   if (extra.id === 'agua') g += extra.coste();
+  g += opcionDe(d).coste || 0;
   return g;
 }
 
@@ -70,19 +99,21 @@ export function gastosPrevistos(partida, d) {
 export function estimarAsistencia(partida, d, dj = djDe(partida, d)) {
   if (!dj) return 0;
   const cartel = cartelDe(d), encaje = cartel ? cartel.encaje[dj.estilo] : 1;
-  const bruto = 100 * dj.tiron * encaje * PROMOS[d.promo].factor * Math.pow(12 / d.entrada, 1.2) * partida.reputacion;
-  return Math.min(AFORO, Math.round(bruto));
+  const op = opcionDe(d);
+  const bruto = 100 * dj.tiron * encaje * PROMOS[d.promo].factor * Math.pow(12 / d.entrada, 1.2) * partida.reputacion * (op.publico || 1);
+  return Math.min(op.aforo || AFORO, Math.round(bruto));
 }
 
 // al abrir puertas: se sortea el azar y se fija la gente
 export function abrirPuertas(partida, d, azar = 0.85 + Math.random() * 0.3) {
   const dj = djDe(partida, d), cartel = cartelDe(d);
   const encaje = cartel ? cartel.encaje[dj.estilo] : 1;
-  const bruto = 100 * dj.tiron * encaje * PROMOS[d.promo].factor * Math.pow(12 / d.entrada, 1.2) * partida.reputacion * azar;
-  const asistencia = Math.max(8, Math.min(AFORO, Math.round(bruto)));
+  const op = opcionDe(d);
+  const bruto = 100 * dj.tiron * encaje * PROMOS[d.promo].factor * Math.pow(12 / d.entrada, 1.2) * partida.reputacion * azar * (op.publico || 1);
+  const asistencia = Math.max(8, Math.min(op.aforo || AFORO, Math.round(bruto)));
   const extra = EXTRAS.find(e => e.id === d.extra);
   const inv = { ...partida.inventario, ...d.compras };
-  const energiaInicial = 0.35 + (extra.energia || 0) + (inv.humo ? 0.05 : 0);
+  const energiaInicial = Math.max(0.15, 0.35 + (extra.energia || 0) + (inv.humo ? 0.05 : 0) + (op.energia || 0));
   return { asistencia, azar, encaje, energiaInicial, inventario: inv, estilo: dj.estilo };
 }
 
@@ -112,10 +143,11 @@ export function cerrarNoche(partida, d, puertas, actuacion, programa) {
   const copas = Math.round(n * copasPP);
   const luces = aciertoLuces(programa);
   const nota = 0.6 * actuacion.precision + 0.25 * luces + 0.15 * (n / AFORO);
+  const op = opcionDe(d), invitados = Math.min(n, op.invitados || 0);
   const lineas = [
-    { t: `Entradas ${n} × ${d.entrada} €`, v: n * d.entrada },
+    { t: `Entradas ${n - invitados} × ${d.entrada} €`, v: (n - invitados) * d.entrada },
     { t: `Barra ${copas} copas × ${d.copa} €`, v: copas * d.copa },
-    { t: `Coste de las copas`, v: -copas * COSTE_COPA },
+    { t: `Coste de las copas`, v: -copas * (op.costeCopa ?? COSTE_COPA) },
     { t: `DJ ${dj.nombre}`, v: -dj.cache },
     { t: `Cartel ${cartelDe(d)?.nombre || '—'}`, v: -(cartelDe(d)?.coste || 0) },
     { t: 'Personal y luz', v: -FIJO_NOCHE },
@@ -123,6 +155,7 @@ export function cerrarNoche(partida, d, puertas, actuacion, programa) {
   if (PROMOS[d.promo].coste) lineas.push({ t: 'Promoción en redes', v: -PROMOS[d.promo].coste });
   if (extra.id !== 'nada') lineas.push({ t: extra.nombre, v: -(extra.id === 'agua' ? extra.coste() : extra.coste(n)) });
   for (const id of Object.keys(d.compras)) { const e = EFECTOS.find(x => x.id === id); lineas.push({ t: e.nombre, v: -e.precio }); }
+  if (op.coste) lineas.push({ t: op.texto.replace(/ \(.*\)$/, ''), v: -op.coste });
   const beneficio = lineas.reduce((a, l) => a + l.v, 0);
   const repAntes = partida.reputacion;
   const repDespues = Math.max(0.5, Math.min(2, repAntes * (0.85 + 0.3 * nota)));
@@ -134,6 +167,7 @@ export function aplicarCierre(partida, d, cierre) {
   partida.reputacion = cierre.repDespues;
   Object.assign(partida.inventario, d.compras);
   partida.historial.push({ noche: partida.noche, ...cierre });
+  (partida.eventos ||= []).push(d.evento?.id);
   partida.noche++;
   partida.nivel = Math.min(3, partida.noche);
 }
