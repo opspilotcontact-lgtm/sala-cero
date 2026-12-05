@@ -401,15 +401,18 @@ function buscarMesaEn(frame) {
 }
 
 // botones A/X (4) recolocar · B (5, derecho) recalibrar · Y (5, izquierdo) menú
-function leerBotones() {
+function leerBotones(dt) {
+  bateria.activa = mundo.visible && !menu.abierto;
   for (const c of mandos) {
     const gp = c.userData.fuente?.gamepad; if (!gp) continue;
     const prev = c.userData.botones;
+    // en la víspera, un mando que sujeta el ratón, el teléfono o la hoja usa sus botones para eso
+    const ocupado = escritorio.visible && !menu.abierto && vispera.manos.mando(c, gp, prev, dt);
     gp.buttons.forEach((b, i) => {
       if (b.pressed && !prev[i]) {
         const izq = c.userData.fuente?.handedness === 'left';
         if (i === 5 && izq) { menu.alternar(); }
-        else if (menu.abierto) { /* con el menú abierto, el resto de botones no hacen nada */ }
+        else if (menu.abierto || ocupado) { /* menú abierto u objeto en la mano: nada más */ }
         else if (i === 4) { if (escritorio.visible) colocarEscritorio(); else colocarKit(); }
         else if (i === 5 && ['listo', 'entreTemas', 'calibrar'].includes(J.estado)) empezarCalibracion();
       }
@@ -461,13 +464,13 @@ const puntas = () => bateria.palillos.filter(p => p.fuente).map((p, i) => ({ id:
 function paso(dt, frame) {
   if (colocarPendiente && renderer.xr.isPresenting) { colocarPendiente = false; colocarEscritorio(); colocarKit(); verVispera(); }
   if (buscarMesa > 0) { buscarMesa -= dt; buscarMesaEn(frame); }
-  if (renderer.xr.isPresenting) leerBotones();
+  if (renderer.xr.isPresenting) leerBotones(dt);
   base.programar();
 
   // con el menú abierto, las baquetas solo tocan el menú
   const pts = puntas();
   menu.paso(dt, pts);
-  if (escritorio.visible) vispera.paso(dt, menu.abierto ? [] : pts);
+  if (escritorio.visible) vispera.paso(dt, menu.abierto ? [] : pts, camera);
   if (J.estado === 'llamada' && vispera.fiesta && vispera.fiesta.t > 2.4) entrarEnLaSala();
   // receptores de luz: solo con el escritorio; los planos reales solo en realidad mixta
   luzMR.g.visible = escritorio.visible;

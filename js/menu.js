@@ -14,9 +14,9 @@ const BIENVENIDA = [
     'La víspera, sobre tu mesa real, creas TU TEMA: estilo, partes, la batería que vas a tocar, la base, la melodía y el estribillo. También pones precios, imprimes el cartel y preparas las luces.',
     'Esa noche tocas en la sala: primero calienta la sala y tu tema cierra la noche. Al amanecer, la impresora te saca la caja.'] },
   { titulo: 'La víspera', texto: [
-    'Toca el portátil, la hoja y el teléfono con la PUNTA de la baqueta, como si fuera un dedo.',
-    'La flecha amarilla te señala lo siguiente. Tito te va escribiendo al teléfono.',
-    'Gatillo de agarre: coge los papeles impresos y el micro. A o X: vuelve a colocar la mesa donde estás mirando.'] },
+    'PORTÁTIL: agarra el RATÓN (gatillo de agarre) y deslízalo por la alfombrilla; el gatillo hace clic.',
+    'TELÉFONO y HOJA: agárralos y te los llevas a la mano. El JOYSTICK mueve el recuadro amarillo y el gatillo (o A/X) pulsa. Al soltar vuelven a su sitio.',
+    'También puedes tocar con la punta de la baqueta. La flecha amarilla te señala lo siguiente. A o X (con las manos libres): recolocar la mesa.'] },
   { titulo: 'La noche', texto: [
     'Los mandos son las baquetas. El GATILLO es el bombo.',
     'Cuando un anillo de luz se cierra sobre una pieza, golpéala. Golpea el CRASH para empezar cada tema.',

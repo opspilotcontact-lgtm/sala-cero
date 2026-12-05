@@ -141,7 +141,8 @@ export class Bateria {
     const palillo = { mando, punta, previo: new Map(), mundo: new THREE.Vector3(), fuente: null };
     mando.addEventListener('connected', e => { palillo.fuente = e.data; });
     mando.addEventListener('disconnected', () => { palillo.fuente = null; });
-    mando.addEventListener('selectstart', () => this.golpear('bombo', 0.9, palillo));
+    // solo en la sala: en la víspera el gatillo es el clic del ratón y el «pulsar» del teléfono
+    mando.addEventListener('selectstart', () => { if (this.activa !== false) this.golpear('bombo', 0.9, palillo); });
     this.palillos.push(palillo);
     return palillo;
   }

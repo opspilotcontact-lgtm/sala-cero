@@ -92,3 +92,9 @@ Economía: sin caché de DJ; el directo cuesta «Sonido en directo» (220 € / 
 - **Exportar WAV** (`js/exportar.js`): un motor gemelo sobre un `OfflineAudioContext` toca la base y tu batería tal como la escribiste, programado por tramos de 1 s (todo de golpe tarda minutos). Unos 35 s en el PC para un tema de 2 min; en la Quest más.
 
 Arreglo de rendimiento: cada nota de instrumento y de las voces duras con saturación se desconecta al acabar. Sin eso, Chrome seguía procesando su WaveShaper para siempre y el coste del drop crecía sin parar (también en vivo).
+
+## Manos en la víspera (realidad mixta / VR)
+
+- **Ratón** (`js/manos.js`): alfombrilla a la derecha del portátil. Gatillo de agarre cerca del ratón = cogerlo; lo deslizas y el cursor recorre la pantalla del portátil (la alfombrilla entera = la pantalla entera); gatillo = clic.
+- **Teléfono y hoja**: gatillo de agarre cerca = te los llevas a la mano, de cara a los ojos (el teléfono, 1,6× más grande). Joystick = mover el foco amarillo al botón más cercano en esa dirección (repite si lo mantienes); gatillo o A/X = pulsar. Al soltar vuelven a la mesa.
+- En la víspera el gatillo ya no suena a bombo. Tocar con la punta de la baqueta sigue funcionando.

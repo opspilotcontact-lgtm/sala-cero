@@ -6,6 +6,7 @@ import { Superficie, Toques, textoAjustado, rect } from './ui.js';
 import { dibujarCartel, lienzoCartel, PROPORCION } from './carteles.js';
 import { eventoDe, opcionDe } from './economia.js';
 import { EstudioUI } from './estudio_ui.js';
+import { Manos } from './manos.js';
 import { SesionUI } from './sesion_ui.js';
 import { nuevoTema, temaPropio } from './sesion.js';
 import { descargarTema } from './exportar.js';
@@ -54,6 +55,7 @@ export class Vispera {
     this.#portatil(); this.#hoja(); this.#telefono(); this.#impresora(); this.#billetes(); this.#focoPrueba();
     this.estudio = new EstudioUI(this); this.estudio.visible = false;
     this.sesion = new SesionUI(this, this.estudio);
+    this.manos = new Manos(this);
     // flecha que flota sobre lo siguiente que hay que tocar
     this.flecha = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.045, 16), new THREE.MeshBasicMaterial({ color: '#ffd23b', toneMapped: false }));
     this.flecha.rotation.x = Math.PI; this.g.add(this.flecha);
@@ -73,7 +75,7 @@ export class Vispera {
   }
 
   #hoja() {
-    const h = new THREE.Group(); h.position.set(-0.36, 0.012, 0.06); h.rotation.set(-Math.PI / 2 + 0.32, 0, 0.14); this.g.add(h);
+    const h = new THREE.Group(); h.position.set(-0.36, 0.012, 0.06); h.rotation.set(-Math.PI / 2 + 0.32, 0, 0.14); this.g.add(h); this.hojaG = h;
     const tabla = new THREE.Mesh(new THREE.BoxGeometry(0.235, 0.33, 0.008), new THREE.MeshStandardMaterial({ color: '#6e5136', roughness: 0.8 }));
     tabla.position.z = -0.005; h.add(tabla);
     const pinza = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.025, 0.012), new THREE.MeshStandardMaterial({ color: '#c9ccd6', metalness: 1, roughness: 0.3 }));
@@ -83,7 +85,7 @@ export class Vispera {
   }
 
   #telefono() {
-    const t = new THREE.Group(); t.position.set(0.26, 0.008, 0.17); t.rotation.set(-Math.PI / 2 + 0.25, 0, -0.2); this.g.add(t);
+    const t = new THREE.Group(); t.position.set(0.26, 0.008, 0.17); t.rotation.set(-Math.PI / 2 + 0.25, 0, -0.2); this.g.add(t); this.movilG = t;
     const cuerpo = new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.162, 0.008), new THREE.MeshStandardMaterial({ color: '#15161a', roughness: 0.4, metalness: 0.5 }));
     cuerpo.position.z = -0.004; t.add(cuerpo);
     this.movil = this.toques.añadir(new Superficie({ ancho: 0.072, alto: 0.152, px: 480, nombre: 'telefono' }));
@@ -140,7 +142,7 @@ export class Vispera {
 
   // ---------- estado ----------
   empezar(partida) {
-    this.partida = partida; this.sesion?.parar();
+    this.partida = partida; this.sesion?.parar(); this.manos?.soltarTodo();
     if (this.recuerdo) { this.recuerdo.removeFromParent(); this.recuerdo = null; this.hojasImpresas = this.hojasImpresas.filter(h => h.parent); }
     this.d = nuevasDecisiones(partida);
     this.pestana = 'tema';
@@ -358,7 +360,7 @@ export class Vispera {
     let y = 120;
     c.font = `500 26px ${SANS}`;
     const ev = !this.cierre && eventoDe(this.d), pendiente = ev && !this.d.evento.opcion;
-    const tope = this.cierre ? H - 170 : pendiente ? H - 500 : H - 340;
+    const tope = this.cierre ? H - 170 : pendiente ? H - 545 : H - 340;
     // los mensajes más nuevos abajo; si no caben, se ven los últimos
     const bloques = this.mensajes.map(m => partir(c, m, W - 110));
     let total = 0, desde = bloques.length;
@@ -384,7 +386,7 @@ export class Vispera {
     // imprevisto: dos respuestas
     if (pendiente) {
       ['a', 'b'].forEach((k, i) => {
-        const x = 24 + i * ((W - 60) / 2 + 12), w = (W - 60) / 2, y = H - 480, h = 150;
+        const x = 24 + i * ((W - 60) / 2 + 12), w = (W - 60) / 2, y = H - 525, h = 150;
         c.fillStyle = '#005c4b'; rect(c, x, y, w, h, 16); c.fill();
         c.fillStyle = '#e9edef'; c.font = `600 25px ${SANS}`;
         partir(c, ev[k].texto, w - 30).slice(0, 4).forEach((l, j) => c.fillText(l, x + 16, y + 40 + j * 32));
@@ -453,6 +455,7 @@ export class Vispera {
 
   // ---------- agarrar papeles (botón de agarre) ----------
   agarrar(mando) {
+    if (this.manos.agarrar(mando)) return;            // ratón, teléfono u hoja
     const p = mando.getWorldPosition(new THREE.Vector3());
     let mejor = null, dmin = 0.18;
     for (const h of this.hojasImpresas) {
@@ -465,6 +468,7 @@ export class Vispera {
     if (mejor) { mando.attach(mejor); this.agarres.set(mando, mejor); this.#tic(); }
   }
   soltar(mando) {
+    if (this.manos.soltar(mando)) return;
     const h = this.agarres.get(mando); if (!h) return;
     this.agarres.delete(mando);
     // el micro vuelve a su sitio en la mesa
@@ -481,8 +485,9 @@ export class Vispera {
     return 'telefono';
   }
 
-  paso(dt, puntas) {
+  paso(dt, puntas, camara = null) {
     this.toques.paso(puntas, dt);
+    if (camara) this.manos.paso(dt, camara);
     this.estudio.paso();
     this.sesion.pasoAudio();
     this.estudio.pasoMicro(this.tLuz || 0);
