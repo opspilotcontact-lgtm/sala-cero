@@ -16,7 +16,19 @@ export class Motor {
     this.comp.threshold.value = -12; this.comp.ratio.value = 3.5;
     this.comp.attack.value = 0.004; this.comp.release.value = 0.16;
     this.salida = ctx.createGain(); this.salida.gain.value = 0.9;
-    this.comp.connect(this.salida).connect(ctx.destination);
+    // limitador + recorte suave al final: los golpes fuertes nunca saturan los altavoces de las gafas
+    this.limitador = ctx.createDynamicsCompressor();
+    this.limitador.threshold.value = -4; this.limitador.knee.value = 0;
+    this.limitador.ratio.value = 20; this.limitador.attack.value = 0.001; this.limitador.release.value = 0.08;
+    const pre = ctx.createGain(); pre.gain.value = 1 / 1.5;
+    this.recorte = ctx.createWaveShaper();
+    const cv = new Float32Array(2048);
+    for (let i = 0; i < 2048; i++) {
+      const x = (i / 1023.5 - 1) * 1.5, ax = Math.abs(x);
+      cv[i] = Math.sign(x) * (ax < 0.85 ? ax : 0.85 + 0.14 * Math.tanh((ax - 0.85) / 0.14));
+    }
+    this.recorte.curve = cv;
+    this.comp.connect(this.limitador).connect(this.salida).connect(pre).connect(this.recorte).connect(ctx.destination);
 
     // batería
     this.bateria = ctx.createGain(); this.bateria.gain.value = 1;
@@ -52,6 +64,9 @@ export class Motor {
     // saturación suave para el bombo
     this.curva = new Float32Array(1024);
     for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; this.curva[i] = Math.tanh(2.2 * x); }
+    // saturación dura para los estilos duros (industrial, acid, schranz)
+    this.curvaDura = new Float32Array(1024);
+    for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; this.curvaDura[i] = Math.tanh(7 * x) * 0.8 + 0.2 * Math.sign(x) * Math.min(1, Math.abs(x) * 3); }
 
     this.#cargarMuestras();
   }
@@ -258,6 +273,82 @@ export class Motor {
     this.#ruido(t, dur).connect(bp).connect(g);
     g.connect(this.baseVol); g.connect(this.envioBase);
   }
+  // ---------- estilos duros ----------
+  #saturar(dura = true) { const ws = this.ctx.createWaveShaper(); ws.curve = dura ? this.curvaDura : this.curva; ws.oversample = '2x'; return ws; }
+
+  // línea acid tipo 303: sierra con filtro resonante que «chilla», acentos y ligados
+  acid(t, f, dur, corte, reso = 14, acento = 0, desde = null) {
+    const ctx = this.ctx, g = ctx.createGain();
+    const pico = 0.11 + 0.07 * acento;
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(pico, t + 0.003);
+    g.gain.setValueAtTime(pico, t + dur * 0.8); g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.02);
+    const o = this.#osc('sawtooth', desde || f, t, dur + 0.03);
+    if (desde) o.frequency.exponentialRampToValueAtTime(f, t + Math.min(0.07, dur * 0.6));
+    const lp = this.#filtro('lowpass', corte, reso + 6 * acento);
+    const alto = Math.min(9000, corte * (2.2 + 2.5 * acento));
+    lp.frequency.setValueAtTime(alto, t); lp.frequency.exponentialRampToValueAtTime(Math.max(120, corte * 0.35), t + dur * (0.6 + 0.6 * acento));
+    const pre = ctx.createGain(); pre.gain.value = 1.6;
+    o.connect(lp).connect(pre).connect(this.#saturar(false)).connect(g);
+    g.connect(this.baseVol); g.connect(this.eco);
+  }
+
+  // retumbe industrial: bajo saturado a fondo con cola de sala oscura
+  rumble(t, f, dur, corte) {
+    const ctx = this.ctx, g = ctx.createGain(); this.#env(g, t, 0.34, 0.004, dur);
+    const pre = ctx.createGain(); pre.gain.value = 2.2;
+    const lp = this.#filtro('lowpass', corte * 2, 1.5);
+    lp.frequency.setValueAtTime(corte * 2, t); lp.frequency.exponentialRampToValueAtTime(Math.max(60, corte * 0.4), t + dur);
+    this.#osc('sine', f, t, dur).connect(pre);
+    const s2 = this.#osc('sawtooth', f * 1.005, t, dur); const gs = ctx.createGain(); gs.gain.value = 0.5; s2.connect(gs).connect(pre);
+    pre.connect(this.#saturar()).connect(lp).connect(g);
+    g.connect(this.baseVol);
+    const cola = ctx.createGain(); cola.gain.value = 0.35; g.connect(this.#filtro('lowpass', 260, 0.7)).connect(cola).connect(this.envioBase);
+  }
+
+  // golpe metálico industrial: platillo de cuadradas + chapa de ruido, con sala
+  metalazo(t, fuerza = 1, centro = 2800) {
+    this.#metal(t, 0.16 * fuerza + 0.05, 0.07 * fuerza, centro, this.baseVol);
+    const g = this.ctx.createGain(); this.#env(g, t, 0.09 * fuerza, 0.001, 0.12);
+    this.#ruido(t, 0.15).connect(this.#filtro('bandpass', centro * 1.3, 6)).connect(g);
+    g.connect(this.baseVol); g.connect(this.envioBase);
+  }
+
+  // estallido de ruido distorsionado (fin de frase)
+  estallido(t, dur = 0.3) {
+    const g = this.ctx.createGain(); this.#env(g, t, 0.09, 0.002, dur);
+    const pre = this.ctx.createGain(); pre.gain.value = 3;
+    this.#ruido(t, dur).connect(pre).connect(this.#saturar()).connect(this.#filtro('lowpass', 5000, 0.7)).connect(g);
+    g.connect(this.baseVol); g.connect(this.envioBase);
+  }
+
+  // sirena: tres sierras desafinadas que caen de tono y suenan saturadas (lead del drop final)
+  sirena(t, f, dur) {
+    const ctx = this.ctx, g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.055, t + 0.02);
+    g.gain.setValueAtTime(0.055, t + dur * 0.7); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    const lp = this.#filtro('lowpass', 3200, 1.2);
+    for (const d of [-22, 0, 19]) {
+      const o = this.#osc('sawtooth', f * 1.5, t, dur); o.detune.value = d;
+      o.frequency.exponentialRampToValueAtTime(f, t + 0.14);
+      o.frequency.setValueAtTime(f, t + dur * 0.6); o.frequency.exponentialRampToValueAtTime(f * 0.94, t + dur);
+      o.connect(lp);
+    }
+    const pre = ctx.createGain(); pre.gain.value = 1.4;
+    lp.connect(pre).connect(this.#saturar()).connect(g);
+    g.connect(this.baseVol); g.connect(this.eco);
+  }
+
+  // stab duro: acorde saturado y corto
+  stabDuro(t, acorde, corte = 3000) {
+    const ctx = this.ctx, g = ctx.createGain(); this.#env(g, t, 0.07, 0.002, 0.2);
+    const lp = this.#filtro('lowpass', corte, 4);
+    lp.frequency.setValueAtTime(corte, t); lp.frequency.exponentialRampToValueAtTime(300, t + 0.2);
+    for (const f of acorde) { const o = this.#osc('square', f / 2, t, 0.25); o.detune.value = 8; o.connect(lp); }
+    const pre = ctx.createGain(); pre.gain.value = 2;
+    lp.connect(pre).connect(this.#saturar()).connect(g);
+    g.connect(this.baseVol); g.connect(this.envioBase);
+  }
+
   // sonidos de la víspera
   tic(f = 2200) {
     if (!this.ctx) return; const t = this.ahora;

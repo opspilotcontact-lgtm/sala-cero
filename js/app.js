@@ -5,12 +5,12 @@
 // En el PC: «Probar en el PC» (ratón para la víspera, teclado para la batería).
 import * as THREE from 'three';
 import { Motor } from './audio.js';
-import { setlist, Base } from './tema.js';
+import { setlist, setlistDura, Base } from './tema.js';
 import { Bateria, TECLAS } from './bateria.js';
 import { Guia } from './guia.js';
 import { Sala } from './sala.js';
 import { Panel } from './panel.js';
-import { Luces } from './luces.js';
+import { Luces, PROGRAMA_BASE } from './luces.js';
 import { Vispera } from './vispera.js';
 import { Climax } from './climax.js';
 import { nuevaPartida, abrirPuertas, cerrarNoche, aplicarCierre } from './economia.js';
@@ -162,6 +162,7 @@ function terminarTema() {
   J.resultados.push({ titulo: J.tema.titulo, precision: guia.precision, rachaMax: s.rachaMax, perfectos: s.perfectos, bien: s.bien, fallos: s.fallos, rellenos: s.rellenos });
   motor.aplauso(motor.ahora + 0.1, 5, (0.4 + 0.8 * guia.precision) * (0.4 + 0.6 * J.puertas.asistencia / 150));
   J.iTema++; J.tema = null;
+  if (J.demo) { J.iTema %= J.temas.length; J.estado = 'entreTemas'; J.hasta = motor.ahora + 3; return; }
   if (J.climax) {
     // en el último golpe vuelve la luz normal y estás otra vez en tu habitación
     J.climaxVisto = { entera: climax.entera };
@@ -240,8 +241,37 @@ async function entrarXR(modo) {
 }
 btnRM.addEventListener('click', () => entrarXR('ar'));
 btnVR.addEventListener('click', () => entrarXR('vr'));
+// ?demo: escuchar los estilos duros seguidos con un batería automático
+const DEMO = new URLSearchParams(location.search).has('demo');
+if (DEMO) btnPC.textContent = 'Escuchar los estilos duros';
+function empezarDemo() {
+  J.demo = true; J.desfase = 0;
+  J.puertas = { asistencia: 150, inventario: { humo: true, laser: true, co2: true, pantallas: true }, energiaInicial: 0.6, estilo: 'hard' };
+  J.temas = setlistDura(); J.iTema = 0; J.resultados = []; J.energia = 0.6;
+  J.programa = JSON.parse(JSON.stringify(PROGRAMA_BASE));
+  for (const id of ['drop', 'drop2']) J.programa[id].foco = 'laser';
+  luces.programa = J.programa; luces.inv = J.puertas.inventario;
+  sala.configurar({ asistencia: 150, humo: true, pantallas: true });
+  verSala(); empezarTema();
+}
+function tocarSolo() {
+  // programa los golpes con precisión de muestra y los juzga como si los tocaras
+  const ahora = motor.ahora;
+  for (const n of guia.notas) {
+    if (n.t > ahora + 0.12) break;
+    if (n.auto) {
+      if (!n.visto && n.t <= ahora) { n.visto = true; const pz = bateria.piezas[n.pieza === 'charlesAbierto' ? 'charles' : n.pieza]; if (pz) pz.brillo = 1; }
+      continue;
+    }
+    n.auto = true;
+    const v = n.pieza === 'bombo' ? 0.95 : 0.75 + Math.random() * 0.2;
+    motor.golpe(n.pieza, v, n.t);
+    alGolpe(n.pieza === 'charlesAbierto' ? 'charles' : n.pieza, v, n.t + J.desfase);
+  }
+}
 btnPC.addEventListener('click', () => {
   motor.iniciar(); $('portada').hidden = true; $('teclas').hidden = false;
+  if (DEMO) { J.modo = 'pc'; empezarDemo(); return; }
   J.modo = 'pc';
   escritorio.position.set(0, 0.74, 0);
   empezarVispera();
@@ -369,6 +399,8 @@ function paso(dt, frame) {
 
   if (J.estado === 'calibrar' && ahora > J.cal.fin) terminarCalibracion();
   if (J.estado === 'entreTemas' && ahora > J.hasta) J.estado = 'listo';
+  if (J.demo && J.estado === 'listo') empezarTema();
+  if (J.demo && J.estado === 'tocando') tocarSolo();
   if (J.estado === 'finNoche' && ahora > J.hasta) amanecer();
 
   if (J.estado === 'tocando') {
