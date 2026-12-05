@@ -12,6 +12,7 @@ import { Sala } from './sala.js';
 import { Panel } from './panel.js';
 import { Luces } from './luces.js';
 import { Vispera } from './vispera.js';
+import { Climax } from './climax.js';
 import { nuevaPartida, abrirPuertas, cerrarNoche, aplicarCierre } from './economia.js';
 
 const $ = id => document.getElementById(id);
@@ -38,6 +39,7 @@ fundido.renderOrder = 999; fundido.visible = false; camera.add(fundido);
 const mundo = new THREE.Group(); scene.add(mundo);       // la sala + el kit
 const motor = new Motor();
 const sala = new Sala(mundo);
+const climax = new Climax(sala.g);
 const bateria = new Bateria(mundo, motor, alGolpe);
 const guia = new Guia(bateria);
 bateria.variante = (pieza, t) => J.estado === 'tocando' ? guia.variante(pieza, t) : pieza;
@@ -102,11 +104,18 @@ function abrirLaNoche(decisiones, programa) {
   J.puertas = abrirPuertas(J.partida, J.decisiones);
   J.temas = setlist(J.puertas.estilo, J.partida.noche);
   luces.programa = J.programa; luces.inv = J.puertas.inventario;
-  sala.configurar({ asistencia: J.puertas.asistencia, humo: !!J.puertas.inventario.humo, cartel: vispera.cartelTextura });
+  sala.configurar({ asistencia: J.puertas.asistencia, humo: !!J.puertas.inventario.humo, cartel: vispera.cartelTextura, pantallas: !!J.puertas.inventario.pantallas });
+  climax.reiniciar(); J.climaxVisto = null;
   J.iTema = 0; J.resultados = []; J.energia = J.puertas.energiaInicial; J.energiaSuma = 0; J.energiaN = 0;
   motor.aplauso(motor.ahora + 0.2, 3, 0.3);
   // fundido: habitación → negro → sala
-  J.estado = 'transicion'; J.trans = { t: 0, cambiado: false };
+  fundir('#000', () => { verSala(); if (renderer.xr.isPresenting) colocarKit(); },
+    () => { if (J.calibrado) { J.estado = 'listo'; J.mensaje = ''; } else empezarCalibracion(); });
+}
+// fundido a un color: a mitad cambia de escena, al final sigue el juego
+function fundir(color, alMedio, alFinal, sube = 1.2) {
+  fundido.material.color.set(color);
+  J.estado = 'transicion'; J.trans = { t: 0, cambiado: false, alMedio, alFinal, sube };
 }
 function siguienteVispera() {
   if (J.partida.noche > 2) { J.partida = nuevaPartida(); guardarPartida(); }
@@ -139,7 +148,10 @@ function empezarTema() {
   const t0 = motor.ahora + 0.4 + 4 * tema.beat;
   for (let i = 0; i < 4; i++) motor.click(t0 - (4 - i) * tema.beat, i === 0);
   Object.assign(J, { tema, t0, tFin: t0 + tema.duracion, juicio: null, dropFinal: false, mensaje: '' });
-  J.subidon = 0; J.golpeLuz.clear();
+  J.subidon = 0; J.golpeLuz.clear(); J.co2Hecho = new Set(); J.seccionId = null;
+  // el último tema de la noche 2 es el del techo
+  J.climax = J.partida.noche === 2 && J.iTema === J.temas.length - 1;
+  climax.reiniciar(); climax.activo = J.climax;
   base.empezar(tema, t0);
   guia.cargar(tema, t0, J.desfase);
   J.estado = 'tocando';
@@ -150,6 +162,13 @@ function terminarTema() {
   J.resultados.push({ titulo: J.tema.titulo, precision: guia.precision, rachaMax: s.rachaMax, perfectos: s.perfectos, bien: s.bien, fallos: s.fallos, rellenos: s.rellenos });
   motor.aplauso(motor.ahora + 0.1, 5, (0.4 + 0.8 * guia.precision) * (0.4 + 0.6 * J.puertas.asistencia / 150));
   J.iTema++; J.tema = null;
+  if (J.climax) {
+    // en el último golpe vuelve la luz normal y estás otra vez en tu habitación
+    J.climaxVisto = { entera: climax.entera };
+    J.climax = false;
+    fundir('#ffffff', () => { climax.reiniciar(); amanecer(); }, () => { J.estado = 'amanecer'; }, 0.5);
+    return;
+  }
   if (J.iTema >= J.temas.length) { J.estado = 'finNoche'; J.hasta = motor.ahora + 8; return; }
   J.estado = 'entreTemas'; J.hasta = motor.ahora + 5.5;
 }
@@ -160,7 +179,7 @@ function amanecer() {
   aplicarCierre(J.partida, J.decisiones, cierre);
   guardarPartida();
   J.estado = 'amanecer';
-  vispera.amanecer(J.partida, cierre);
+  vispera.amanecer(J.partida, cierre, J.climaxVisto);
   verVispera();
 }
 
@@ -173,6 +192,7 @@ function alGolpe(pieza, vel, t) {
   if (pieza === 'crash' && J.estado === 'listo') { empezarTema(); return; }
   if (pieza === 'crash' && J.estado === 'finNoche') { amanecer(); return; }
   if (J.estado !== 'tocando') return;
+  if (pieza === 'bombo' && J.climax && J.seccionId === 'break') { climax.golpe(vel); motor.crujido(t, vel); }
   const r = guia.juzgar(pieza, t);
   if (r.tipo === 'perfecto') { J.energia += 0.006; J.subidon += 0.0045; }
   else if (r.tipo === 'bien') { J.energia += 0.003; J.subidon += 0.002; }
@@ -336,15 +356,12 @@ function paso(dt, frame) {
   if (mundo.visible) bateria.paso(dt);
 
   // transición habitación → sala
-  if (J.estado === 'transicion') {
+  if (J.trans) {
     const tr = J.trans; tr.t += dt;
     fundido.visible = true;
-    fundido.material.opacity = tr.t < 1.2 ? tr.t / 1.2 : Math.max(0, 1 - (tr.t - 1.6) / 1.2);
-    if (tr.t >= 1.2 && !tr.cambiado) { tr.cambiado = true; verSala(); if (renderer.xr.isPresenting) colocarKit(); }
-    if (tr.t >= 2.8) {
-      fundido.visible = false; J.trans = null;
-      if (J.calibrado) { J.estado = 'listo'; J.mensaje = ''; } else empezarCalibracion();
-    }
+    fundido.material.opacity = tr.t < tr.sube ? tr.t / tr.sube : Math.max(0, 1 - (tr.t - tr.sube - 0.4) / 1.2);
+    if (tr.t >= tr.sube && !tr.cambiado) { tr.cambiado = true; tr.alMedio?.(); }
+    if (tr.t >= tr.sube + 1.6) { fundido.visible = false; J.trans = null; tr.alFinal?.(); }
   }
 
   const ahora = motor.ahora, oido = ahora - motor.latencia();
@@ -366,10 +383,18 @@ function paso(dt, frame) {
       const s = T.seccionEn(Math.min(Math.floor(pOido), T.total - 1));
       seccion = s; activo = true;
       fase = (((oido - J.t0) / T.beat) % 1 + 1) % 1;
+      J.seccionId = s.id;
+      if ((s.id === 'drop' || s.id === 'drop2') && J.puertas.inventario.co2 && !J.co2Hecho.has(s.id)) {
+        J.co2Hecho.add(s.id); sala.disparoCO2(); motor.co2();
+      }
       if (s.id === 'drop2' && !J.dropFinal) {
         J.dropFinal = true;
-        if (J.subidon >= 0.8) { J.subidonDisparado = performance.now(); J.subidon = 0.3; }
+        const lleno = J.subidon >= 0.8;
+        if (lleno) { J.subidonDisparado = performance.now(); J.subidon = 0.3; }
+        if (J.climax) { climax.abrir(lleno); motor.derrumbe(motor.ahora, lleno ? 1 : 0.6); J.golpe = 1; }
       }
+      // en el break del techo, las grietas avanzan solas un poco aunque no toques
+      if (J.climax && s.id === 'break') climax.grieta = Math.max(climax.grieta, 0.35 * (pOido - s.inicio) / (s.fin - s.inicio));
     }
     if (oido > J.tFin + 1.2) terminarTema();
   } else if (J.estado === 'calibrar') {
@@ -386,6 +411,11 @@ function paso(dt, frame) {
 
   if (mundo.visible) {
     luces.paso(activo ? J.tema : null, pOido, fase, dt);
+    // brazos arriba: en los drops con la sala caliente, y todos con la criatura
+    const enDrop = activo && (seccion?.id === 'drop' || seccion?.id === 'drop2');
+    const objetivo = climax.abierto ? 0.5 + 0.5 * climax.presencia : enDrop ? Math.max(0, (J.energia - 0.55) * 2) : 0;
+    sala.brazos += (objetivo - sala.brazos) * Math.min(1, dt * 2);
+    climax.paso({ t: reloj.elapsedTime, fase, colA: luces.colA, colB: luces.colB, haces: Math.max(0.4, luces.beam) }, dt);
     sala.paso({ t: reloj.elapsedTime, fase, energia: J.energia, activo, luz: luces, golpe: J.golpe, flash: J.flash }, dt);
     dibujarPanel(seccion);
   } else espejoHTML();
@@ -414,7 +444,7 @@ function dibujarPanel(seccion) {
       e.seccion = seccion?.nombre || '';
       e.energia = q(J.energia); e.subidon = q(J.subidon); e.precision = Math.round(guia.precision * 100) / 100; e.racha = s.racha;
       if (J.juicio && performance.now() - J.juicio.t < 350) { e.juicio = TEXTO_JUICIO[J.juicio.tipo]; e.juicioColor = COLOR_JUICIO[J.juicio.tipo]; }
-      if (seccion?.id === 'break' && !e.juicio) e.texto = 'Break: toca libre, carga el subidón';
+      if (seccion?.id === 'break' && !e.juicio) e.texto = J.climax ? '¡El techo cruje! Dale al BOMBO' : 'Break: toca libre, carga el subidón';
       break;
     }
     case 'entreTemas': {
@@ -440,4 +470,4 @@ function espejoHTML(t) {
 }
 
 // ganchos para pruebas desde la consola
-window.__sala = { J, motor, guia, bateria, base, luces, vispera, sala, empezarTema, empezarCalibracion, guardarDesfase, terminarTema, amanecer, abrirLaNoche };
+window.__sala = { J, motor, guia, bateria, base, luces, vispera, sala, climax, camera, empezarTema, empezarCalibracion, guardarDesfase, terminarTema, amanecer, abrirLaNoche };

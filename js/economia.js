@@ -40,8 +40,8 @@ export const EXTRAS = [
 export const EFECTOS = [
   { id: 'humo', nombre: 'Máquina de humo', nivel: 1, precio: 120, nota: 'Los haces se ven en el aire' },
   { id: 'laser', nombre: 'Láser', nivel: 2, precio: 400, nota: 'Foco láser en la mesa de luces' },
-  { id: 'co2', nombre: 'Cañones de CO2', nivel: 2, precio: 300, nota: 'Chorro en el drop con el subidón lleno' },
-  { id: 'pantallas', nombre: 'Pantallas 360°', nivel: 3, precio: 1500, nota: 'Las paredes pasan a ser pantalla' },
+  { id: 'co2', nombre: 'Cañones de CO2', nivel: 2, precio: 300, nota: 'Chorro de frío en cada drop' },
+  { id: 'pantallas', nombre: 'Pantallas 360°', nivel: 2, precio: 1500, nota: 'Las paredes pasan a ser pantalla' },
 ];
 
 export function nuevaPartida() {

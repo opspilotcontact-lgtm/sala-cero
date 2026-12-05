@@ -154,9 +154,15 @@ export class Base {
 // la noche 1: dos temas del mismo estilo (el del DJ elegido)
 export function setlist(estilo = 'techno', noche = 1) {
   const tonos = { techno: ['am', 'fm'], house: ['dm', 'em'], hard: ['em', 'fm'] }[estilo];
-  const titulos = noche === 1 ? ['Apertura', 'Bombo Cero'] : ['Lleno', 'Techo'];
+  if (noche === 1) return [
+    crearTema({ titulo: 'Apertura', estilo, tono: tonos[0] }),
+    crearTema({ titulo: 'Bombo Cero', estilo, tono: tonos[1], variante: 1 }),
+  ];
+  // noche 2: calentar, el CO2 y el techo
+  const otro = ['am', 'dm', 'fm', 'em'].find(t => !tonos.includes(t));
   return [
-    crearTema({ titulo: titulos[0], estilo, tono: tonos[noche === 1 ? 0 : 1] }),
-    crearTema({ titulo: titulos[1], estilo, tono: tonos[noche === 1 ? 1 : 0], variante: 1 }),
+    crearTema({ titulo: 'Lleno', estilo, tono: tonos[1] }),
+    crearTema({ titulo: 'Hielo', estilo, tono: otro, variante: 1 }),
+    crearTema({ titulo: 'Techo', estilo, tono: tonos[0], variante: 1 }),
   ];
 }

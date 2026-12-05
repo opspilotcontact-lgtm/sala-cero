@@ -281,6 +281,29 @@ export class Motor {
     lfo.connect(lg).connect(bp.frequency);
     this.#ruido(t, dur).connect(bp).connect(g).connect(this.comp);
   }
+  // chorro de CO2: siseo fuerte de 1,4 s
+  co2(t = this.ahora) {
+    if (!this.ctx) return;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.5, t + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.4);
+    this.#ruido(t, 1.5).connect(this.#filtro('highpass', 2500, 0.7)).connect(g).connect(this.comp);
+  }
+  // el techo cede: retumbe grave largo y crujido
+  derrumbe(t = this.ahora, fuerza = 1) {
+    if (!this.ctx) return;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.9 * fuerza, t + 0.08); g.gain.exponentialRampToValueAtTime(0.0001, t + 3.5);
+    this.#ruido(t, 3.6).connect(this.#filtro('lowpass', 220, 1)).connect(g).connect(this.comp);
+    const g2 = this.ctx.createGain(); this.#env(g2, t, 0.35 * fuerza, 0.005, 0.9);
+    this.#ruido(t, 1).connect(this.#filtro('bandpass', 1800, 1.5)).connect(g2).connect(this.comp);
+    this.bajo?.(t, 41, 2.5, 300, true);
+  }
+  // crujido corto del techo con cada bombo en el break final
+  crujido(t = this.ahora, k = 0.5) {
+    if (!this.ctx) return;
+    const g = this.ctx.createGain(); this.#env(g, t, 0.12 * k, 0.002, 0.25);
+    this.#ruido(t, 0.3).connect(this.#filtro('bandpass', 700 + Math.random() * 900, 4)).connect(g).connect(this.comp);
+  }
   click(t, acento = false) {
     const g = this.ctx.createGain(); this.#env(g, t, 0.35, 0.001, 0.05);
     this.#osc('sine', acento ? 1760 : 1180, t, 0.08).connect(g).connect(this.comp);

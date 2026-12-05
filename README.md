@@ -30,3 +30,12 @@ Diseño completo: doc «Sala de fiestas VR — definición del juego» (https://
 - **La noche** sale de tus decisiones: estilo y temas según el DJ, público según caché, cartel, promo y precio; sin humo los haces lucen menos; tu cartel aparece a los lados del escenario.
 - **Amanecer**: la impresora saca el ticket de caja (entradas, barra, gastos, beneficio, reputación, batería y luces). Desde el teléfono sigues a la víspera de la noche 2 (DJs más caros, láser y CO2 a la venta).
 - La partida se guarda en el navegador (`salacero.partida`).
+
+## F3 · la noche 2 y la criatura
+
+- **Tres temas**: «Lleno», «Hielo» y «Techo». En la víspera de la noche 2 se pueden comprar láser, CO2 y pantallas 360° (todo no llega: hay que elegir).
+- **CO2** (js/sala.js): seis chorros en el borde del escenario al empezar cada drop, con siseo.
+- **Pantallas 360°**: las paredes laterales pasan a ser pantalla LED.
+- **Brazos arriba**: el público los levanta en los drops con la energía alta, y todos con la criatura.
+- **La criatura** (js/climax.js): en el break de «Techo» cada bombo que tocas hace temblar el techo y abre grietas de luz; caen trozos de yeso que se quedan flotando. En el drop final el techo se abre: **entero** si el subidón está lleno, **un agujero** si no. Por el hueco baja un ser de luz y cables con tres ojos que respira al tempo y lanza láseres. Siempre sale; tocar bien decide cuánto.
+- **Cierre**: fundido a blanco y vuelves a tu habitación con un trozo de techo que brilla sobre tu mesa, el ticket y el cartel de la noche 3 («La nave») cerrado con candado.

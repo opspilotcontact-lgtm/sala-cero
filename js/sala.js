@@ -11,13 +11,17 @@ export class Sala {
     this.g = new THREE.Group(); padre.add(this.g);
     this.colA = new THREE.Color('#1d2a6b'); this.colB = new THREE.Color('#3a1d6b');
     this.humo = 1;
-    this.#caja(); this.#pantalla(); this.#focos(); this.#laseres(); this.#publico(); this.#cabina(); this.#estrobo(); this.#carteles();
+    this.brazos = 0; this.co2t = -1;
+    this.#caja(); this.#pantalla(); this.#focos(); this.#laseres(); this.#publico(); this.#cabina(); this.#estrobo(); this.#carteles(); this.#co2();
   }
 
   #caja() {
     const g = this.g;
     const oscuro = new THREE.MeshStandardMaterial({ color: '#0b0b10', roughness: 0.95 });
-    const paredes = new THREE.Mesh(new THREE.BoxGeometry(18, 8, 26), new THREE.MeshStandardMaterial({ color: '#0a0a0f', roughness: 1, side: THREE.BackSide }));
+    // la caja sin tapa: el techo son placas sueltas (climax.js) que pueden abrirse
+    const matPared = new THREE.MeshStandardMaterial({ color: '#0a0a0f', roughness: 1, side: THREE.BackSide });
+    const sinTapa = new THREE.MeshBasicMaterial({ visible: false });
+    const paredes = new THREE.Mesh(new THREE.BoxGeometry(18, 8, 26), [matPared, matPared, sinTapa, matPared, matPared, matPared]);
     paredes.position.set(0, PISO_SALA + 4, -9); g.add(paredes);
     this.matPista = new THREE.MeshStandardMaterial({ color: '#101016', roughness: 0.35, metalness: 0.3, emissive: new THREE.Color('#000000') });
     const pista = new THREE.Mesh(new THREE.PlaneGeometry(18, 26), this.matPista);
@@ -64,7 +68,41 @@ export class Sala {
     // pantalla pequeña con estrobo detrás del jugador (la ve el público, y tú al girarte)
     const atras = new THREE.Mesh(new THREE.PlaneGeometry(6, 2.6), mat);
     atras.position.set(0, 2.2, 2.6); atras.rotation.y = Math.PI; this.g.add(atras);
+    // pantallas 360°: las paredes laterales enteras pasan a ser pantalla (si se compraron)
+    this.paredesLed = [];
+    for (const lado of [-1, 1]) {
+      const p = new THREE.Mesh(new THREE.PlaneGeometry(25, 7.6), mat);
+      p.position.set(lado * 8.95, PISO_SALA + 4, -9); p.rotation.y = -lado * Math.PI / 2; p.visible = false;
+      this.g.add(p); this.paredesLed.push(p);
+    }
   }
+
+  #co2() {
+    // seis cañones en el borde del escenario: chorros blancos hacia arriba
+    const geo = new THREE.ConeGeometry(0.55, 4.5, 16, 1, true); geo.translate(0, -2.25, 0); geo.rotateX(Math.PI);
+    const pos = geo.attributes.position, col = new Float32Array(pos.count * 4);
+    for (let i = 0; i < pos.count; i++) col.set([1, 1, 1, 0.55 * Math.pow(1 - pos.getY(i) / 4.5, 1.3)], i * 4);
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 4));
+    this.chorros = [];
+    for (let i = 0; i < 6; i++) {
+      // bordes suaves: el chorro es denso en el centro y se deshace hacia los lados
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { uK: { value: 0 }, uT: { value: 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide, toneMapped: false,
+        vertexShader: `attribute vec4 color; varying float vA; varying float vBorde; varying float vY;
+          void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0);
+            vec3 n = normalize(normalMatrix * normal); vBorde = abs(dot(n, normalize(-mv.xyz)));
+            vA = color.a; vY = position.y; gl_Position = projectionMatrix * mv; }`,
+        fragmentShader: `uniform float uK, uT; varying float vA; varying float vBorde; varying float vY;
+          void main(){ float ruido = 0.75 + 0.25 * sin(vY * 9.0 - uT * 30.0);
+            gl_FragColor = vec4(vec3(0.9, 0.95, 1.0) * vA * pow(vBorde, 2.0) * uK * ruido, 1.0); }`,
+      });
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(-3.1 + i * 1.24, 0, -1.55); m.rotation.z = (i - 2.5) * 0.06; m.visible = false;
+      this.g.add(m); this.chorros.push(m);
+    }
+  }
+  disparoCO2() { this.co2t = 0; }
 
   #focos() {
     const geo = new THREE.ConeGeometry(0.75, 10, 24, 1, true); geo.translate(0, -5, 0);
@@ -111,6 +149,10 @@ export class Sala {
       this.gente.push({ x, z, fase: Math.random() * Math.PI * 2, alto: 0.9 + Math.random() * 0.2, brazos: Math.random() });
     }
     this.g.add(this.publico);
+    // brazos arriba (dos por persona), solo cuando la sala explota
+    this.manos = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.045, 0.5, 2, 6), mat, n * 2);
+    this.manos.count = 0; this.manos.frustumCulled = false; this.g.add(this.manos);
+    this.eBrazo = new THREE.Euler();
     this.m4 = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.s = new THREE.Vector3();
   }
 
@@ -137,8 +179,9 @@ export class Sala {
   }
 
   // lo decidido en la víspera: cuánta gente vino, si hay humo y el cartel
-  configurar({ asistencia = 150, humo = true, cartel = null } = {}) {
+  configurar({ asistencia = 150, humo = true, cartel = null, pantallas = false } = {}) {
     this.publico.count = Math.max(0, Math.min(this.gente.length, asistencia));
+    for (const p of this.paredesLed) p.visible = pantallas;
     this.humo = humo ? 1 : 0.3;
     for (const m of this.carteles) {
       m.visible = !!cartel;
@@ -209,6 +252,38 @@ export class Sala {
       this.publico.setMatrixAt(i, this.m4);
     });
     this.publico.instanceMatrix.needsUpdate = true;
+    // brazos: cada persona los sube según su ganas (p.brazos) y la intensidad del momento
+    const nb = this.publico.count;
+    this.manos.count = this.brazos > 0.02 ? nb * 2 : 0;
+    if (this.manos.count) {
+      for (let i = 0; i < nb; i++) {
+        const p = this.gente[i], arriba = THREE.MathUtils.clamp((this.brazos - p.brazos * 0.6) * 2.5, 0, 1);
+        const bote = Math.abs(Math.sin((fase + p.fase * 0.05) * Math.PI)) * amp;
+        for (const lado of [-1, 1]) {
+          const ang = lado * (0.25 + 0.15 * Math.sin(t * 2 + p.fase)) * arriba + lado * (1 - arriba) * 2.9;
+          this.eBrazo.set(0, 0, ang); this.q.setFromEuler(this.eBrazo);
+          const hombro = PISO_SALA + 0.2 + 0.425 * p.alto * 2 + 0.25 + bote;
+          this.v.set(p.x + lado * 0.16 - Math.sin(ang) * 0.3, hombro + Math.cos(ang) * 0.3, p.z);
+          this.s.set(1, arriba > 0.05 ? 1 : 0, 1);
+          this.m4.compose(this.v, this.q, this.s);
+          this.manos.setMatrixAt(i * 2 + (lado > 0 ? 1 : 0), this.m4);
+        }
+      }
+      this.manos.instanceMatrix.needsUpdate = true;
+    }
+    this.q.identity();
+
+    // CO2: chorro de 1,6 s que crece rápido y se deshace
+    if (this.co2t >= 0) {
+      this.co2t += dt;
+      const k = this.co2t, sube = Math.min(1, k / 0.25), cae = Math.max(0, 1 - (k - 0.6) / 1.0);
+      for (const c of this.chorros) {
+        c.visible = cae > 0.01;
+        c.scale.set(0.6 + 0.6 * sube, sube * (1 + 0.1 * Math.sin(k * 40)), 0.6 + 0.6 * sube);
+        c.material.uniforms.uK.value = 1.6 * cae; c.material.uniforms.uT.value = k;
+      }
+      if (k > 1.6) { this.co2t = -1; for (const c of this.chorros) c.visible = false; }
+    }
     this.dj.position.y = 0.7 + Math.abs(Math.sin(fase * Math.PI)) * (info.activo ? 0.05 : 0.01);
 
     // destello que envuelve todo

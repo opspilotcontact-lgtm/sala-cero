@@ -128,6 +128,7 @@ export class Vispera {
   // ---------- estado ----------
   empezar(partida) {
     this.partida = partida;
+    if (this.recuerdo) { this.recuerdo.removeFromParent(); this.recuerdo = null; this.hojasImpresas = this.hojasImpresas.filter(h => h.parent); }
     this.d = nuevasDecisiones(partida);
     this.pestana = 'oyentes';
     this.cierre = null;
@@ -439,6 +440,11 @@ export class Vispera {
   // ---------- por fotograma ----------
   paso(dt, puntas) {
     this.toques.paso(puntas, dt);
+    if (this.recuerdo) {
+      this.tiempo = (this.tiempo || 0) + dt;
+      const k = 0.5 + 0.5 * Math.sin(this.tiempo * 2.2);
+      this.matTrozo.emissiveIntensity = 0.35 + 0.6 * k; this.luzTrozo.intensity = 0.3 + 0.6 * k;
+    }
     if (this.impresion) {
       const im = this.impresion; im.t += dt;
       const k = Math.min(1, im.t / im.dur);
@@ -469,17 +475,52 @@ export class Vispera {
   }
 
   // tras la noche: Tito comenta y la impresora saca el ticket de caja
-  amanecer(partida, cierre) {
+  amanecer(partida, cierre, climax = null) {
     this.partida = partida; this.cierre = cierre;
+    if (climax) this.#recuerdo(climax);
     for (const h of this.hojasImpresas) if (!h.userData.colgado) h.removeFromParent();
     this.hojasImpresas = this.hojasImpresas.filter(h => h.userData.colgado);
     this.mensajes = [comentarioCierre(cierre), `Caja: ${euros(partida.caja)}. Te dejo el ticket en la impresora.`];
-    if (partida.noche > 2) this.mensajes.push('Lo de la nave va en serio. Pronto te cuento (fin del corte de prueba).');
+    if (partida.noche > 2) {
+      this.mensajes.push(climax?.entera ? '¿Pero qué fue ESO? Se ha llevado el techo entero.' : '¿Has visto lo que asomaba por el techo?');
+      this.mensajes.push('He alquilado una nave. La noche 3 va a ser otra cosa. (Fin del corte de prueba.)');
+    }
     this.imprimirTicket(cierre);
     this.repintar();
   }
 
   clic(ray) { return this.toques.clic(ray); }
+
+  // lo que te llevas de la noche 2: un trozo de techo que aún brilla y el cartel de la noche 3, con candado
+  #recuerdo(climax) {
+    const r = new THREE.Group(); this.g.add(r); this.recuerdo = r;
+    const geo = new THREE.DodecahedronGeometry(0.07, 1);
+    const pos = geo.attributes.position;
+    // deformar según la posición (no el índice) para que las caras sigan unidas
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i), k = 1 + 0.22 * Math.sin(x * 60 + z * 35) * Math.cos(z * 50 - y * 20);
+      pos.setXYZ(i, x * k * 1.3, y * 0.45, z * k);
+    }
+    geo.computeVertexNormals();
+    this.matTrozo = new THREE.MeshStandardMaterial({ color: '#d8d2c6', roughness: 0.9, emissive: new THREE.Color(climax.entera ? '#2bd9ff' : '#ff2bd6'), emissiveIntensity: 0.6 });
+    const trozo = new THREE.Mesh(geo, this.matTrozo); trozo.position.set(0.33, 0.03, -0.02); trozo.rotation.y = 0.7; r.add(trozo);
+    trozo.userData.agarrable = true; this.hojasImpresas.push(trozo); trozo.userData.colgado = true;
+    this.luzTrozo = new THREE.PointLight(climax.entera ? '#2bd9ff' : '#ff2bd6', 0.6, 1.2, 1.6); this.luzTrozo.position.set(0.33, 0.09, -0.02); r.add(this.luzTrozo);
+    // cartel de la noche 3
+    const l = document.createElement('canvas'); l.width = 600; l.height = 848; const c = l.getContext('2d');
+    c.fillStyle = '#0a0a0e'; c.fillRect(0, 0, 600, 848);
+    c.strokeStyle = '#2bd9ff'; c.lineWidth = 4; c.strokeRect(30, 30, 540, 788);
+    c.fillStyle = '#eef0f5'; c.textAlign = 'center'; c.font = '800 70px system-ui, sans-serif'; c.fillText('NOCHE 3', 300, 260);
+    c.font = '700 46px system-ui, sans-serif'; c.fillStyle = '#2bd9ff'; c.fillText('LA NAVE', 300, 330);
+    c.fillStyle = '#9aa1b2'; c.font = '600 30px system-ui, sans-serif'; c.fillText('PRÓXIMAMENTE', 300, 700);
+    const tex = new THREE.CanvasTexture(l); tex.colorSpace = THREE.SRGBColorSpace;
+    const cartel = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.212), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8 }));
+    cartel.rotation.x = -Math.PI / 2; cartel.rotation.z = 0.2; cartel.position.set(-0.3, 0.002, -0.22); r.add(cartel);
+    const metal = new THREE.MeshStandardMaterial({ color: '#c9a640', metalness: 1, roughness: 0.3 });
+    const cuerpo = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.014, 0.038), metal); cuerpo.position.set(-0.3, 0.009, -0.21); r.add(cuerpo);
+    const arco = new THREE.Mesh(new THREE.TorusGeometry(0.014, 0.004, 8, 16, Math.PI), new THREE.MeshStandardMaterial({ color: '#c9ccd6', metalness: 1, roughness: 0.25 }));
+    arco.rotation.x = -Math.PI / 2; arco.position.set(-0.3, 0.012, -0.229); r.add(arco);
+  }
 }
 
 function partir(c, texto, ancho) {
