@@ -45,6 +45,9 @@ export class Vispera {
     this.luzRM = new THREE.HemisphereLight('#ffffff', '#555555', 1.4); g.add(this.luzRM);
 
     this.#portatil(); this.#hoja(); this.#telefono(); this.#impresora(); this.#billetes(); this.#focoPrueba();
+    // flecha que flota sobre lo siguiente que hay que tocar
+    this.flecha = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.045, 16), new THREE.MeshBasicMaterial({ color: '#ffd23b', toneMapped: false }));
+    this.flecha.rotation.x = Math.PI; this.g.add(this.flecha);
   }
 
   #portatil() {
@@ -169,6 +172,7 @@ export class Vispera {
       const w = c.measureText(txt).width + 56;
       c.fillStyle = this.pestana === id ? '#eef0f5' : '#1c1e28'; rect(c, x, 18, w, 64, 10); c.fill();
       c.fillStyle = this.pestana === id ? '#0d0e14' : '#9aa1b2'; c.fillText(txt, x + 28, 51);
+      if (this.#pasoPendiente() === id) { c.fillStyle = '#ffd23b'; c.beginPath(); c.arc(x + w - 8, 26, 11, 0, Math.PI * 2); c.fill(); }
       s.boton(x, 18, w, 64, () => { this.pestana = id; this.#tic(); this.repintar(); });
       x += w + 14;
     }
@@ -356,7 +360,12 @@ export class Vispera {
     c.fillStyle = '#e9edef'; c.font = `700 34px ${SANS}`; c.fillText('Tito · Sala Cero', 30, 58);
     let y = 120;
     c.font = `500 26px ${SANS}`;
-    for (const m of this.mensajes.slice(-6)) {
+    const tope = this.cierre ? H - 170 : H - 330;
+    // los mensajes más nuevos abajo; si no caben, se ven los últimos
+    const bloques = this.mensajes.map(m => partir(c, m, W - 110));
+    let total = 0, desde = bloques.length;
+    while (desde > 0 && total + bloques[desde - 1].length * 34 + 40 < tope - 120) { desde--; total += bloques[desde].length * 34 + 40; }
+    for (const m of this.mensajes.slice(desde)) {
       const lineas = partir(c, m, W - 110);
       const h = lineas.length * 34 + 26;
       c.fillStyle = '#202c33'; rect(c, 24, y, W - 70, h, 14); c.fill();
@@ -373,6 +382,14 @@ export class Vispera {
       return;
     }
     const ok = this.puedeAbrir;
+    // lista de pasos
+    const pasos = [[!!this.d.dj, 'DJ contratado'], [!!this.d.impreso, 'Cartel impreso'],
+      [gastosPrevistos(this.partida, this.d) <= this.partida.caja, 'Las cuentas cuadran']];
+    c.font = `600 28px ${SANS}`;
+    pasos.forEach(([hecho, txt], i) => {
+      const y = H - 300 + i * 44;
+      c.fillStyle = hecho ? '#25d366' : '#8696a0'; c.fillText(hecho ? '✓' : '○', 34, y); c.fillText(txt, 74, y);
+    });
     c.fillStyle = ok ? '#25d366' : '#2a3942'; rect(c, bx, by, bw, bh, 20); c.fill();
     c.fillStyle = ok ? '#062b14' : '#8696a0'; c.font = `800 40px ${SANS}`; c.textAlign = 'center';
     c.fillText('ABRIR PUERTAS', W / 2, by + 58);
@@ -438,8 +455,25 @@ export class Vispera {
   }
 
   // ---------- por fotograma ----------
+  // qué falta: 'oyentes' (DJ), 'cartel' (imprimir), 'telefono' (abrir o seguir)
+  #pasoPendiente() {
+    if (!this.partida || this.cierre) return this.cierre ? 'telefono' : null;
+    if (!this.d.dj) return 'oyentes';
+    if (!this.d.impreso) return 'cartel';
+    return 'telefono';
+  }
+
   paso(dt, puntas) {
     this.toques.paso(puntas, dt);
+    this.reloj = (this.reloj || 0) + dt;
+    const pend = this.#pasoPendiente();
+    this.flecha.visible = !!pend && !this.impresion;
+    if (this.flecha.visible) {
+      const sobre = pend === 'telefono' ? this.movil.malla : this.pantalla.malla;
+      const w = sobre.getWorldPosition(new THREE.Vector3()); this.g.worldToLocal(w);
+      this.flecha.position.set(w.x, w.y + (pend === 'telefono' ? 0.075 : 0.19) + 0.015 * Math.sin(this.reloj * 4), w.z);
+      this.flecha.rotation.y = this.reloj * 2;
+    }
     if (this.recuerdo) {
       this.tiempo = (this.tiempo || 0) + dt;
       const k = 0.5 + 0.5 * Math.sin(this.tiempo * 2.2);

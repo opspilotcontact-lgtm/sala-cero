@@ -34,7 +34,9 @@ export class Guia {
     this.miss = 0;
   }
 
-  cargar(tema, t0, desfase) {
+  // ventana y perfecto se pueden ensanchar (el primer tema de la noche 1 es más generoso)
+  cargar(tema, t0, desfase, { ventana = VENTANA, perfecto = PERFECTO } = {}) {
+    this.ventana = ventana; this.perfecto = perfecto;
     this.tema = tema;
     this.notas = tema.notas.map(n => ({ ...n, t: t0 + n.paso * tema.paso, estado: null }));
     this.t0 = t0; this.desfase = desfase; this.miss = 0;
@@ -47,9 +49,9 @@ export class Guia {
   // devuelve { tipo, nota? } — tipo: perfecto | bien | relleno | extra
   juzgar(pieza, tGolpe) {
     const t = tGolpe - this.desfase;
-    let mejor = null, dmin = VENTANA;
+    let mejor = null, dmin = this.ventana;
     for (const n of this.notas) {
-      if (n.t > t + VENTANA) break;
+      if (n.t > t + this.ventana) break;
       if (n.estado || pad(n.pieza) !== pieza) continue;
       const d = Math.abs(n.t - t);
       if (d <= dmin) { dmin = d; mejor = n; }
@@ -57,7 +59,7 @@ export class Guia {
     const s = this.stats;
     let r;
     if (mejor) {
-      mejor.estado = dmin <= PERFECTO ? 'perfecto' : 'bien';
+      mejor.estado = dmin <= this.perfecto ? 'perfecto' : 'bien';
       if (mejor.estado === 'perfecto') s.perfectos++; else s.bien++;
       s.racha++; s.rachaMax = Math.max(s.rachaMax, s.racha);
       r = { tipo: mejor.estado, nota: mejor, temprano: t < mejor.t };
@@ -77,7 +79,7 @@ export class Guia {
     const t = ahoraJuicio - this.desfase;
     for (let i = this.miss; i < this.notas.length; i++) {
       const n = this.notas[i];
-      if (n.t + VENTANA >= t) break;
+      if (n.t + this.ventana >= t) break;
       if (!n.estado) { n.estado = 'fallo'; this.stats.fallos++; this.stats.racha = 0; fallos.push(n); this.ultimo = { tipo: 'fallo', t: ahoraJuicio }; }
       this.miss = i + 1;
     }
@@ -106,10 +108,10 @@ export class Guia {
   variante(pieza, tGolpe) {
     if (pieza !== 'charles') return pieza;
     const t = tGolpe - this.desfase;
-    let mejor = null, dmin = VENTANA;
+    let mejor = null, dmin = this.ventana;
     for (let i = this.miss; i < this.notas.length; i++) {
       const n = this.notas[i];
-      if (n.t > t + VENTANA) break;
+      if (n.t > t + this.ventana) break;
       if (n.estado || pad(n.pieza) !== 'charles') continue;
       const d = Math.abs(n.t - t); if (d <= dmin) { dmin = d; mejor = n; }
     }

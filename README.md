@@ -39,3 +39,19 @@ Diseño completo: doc «Sala de fiestas VR — definición del juego» (https://
 - **Brazos arriba**: el público los levanta en los drops con la energía alta, y todos con la criatura.
 - **La criatura** (js/climax.js): en el break de «Techo» cada bombo que tocas hace temblar el techo y abre grietas de luz; caen trozos de yeso que se quedan flotando. En el drop final el techo se abre: **entero** si el subidón está lleno, **un agujero** si no. Por el hueco baja un ser de luz y cables con tres ojos que respira al tempo y lanza láseres. Siempre sale; tocar bien decide cuánto.
 - **Cierre**: fundido a blanco y vuelves a tu habitación con un trozo de techo que brilla sobre tu mesa, el ticket y el cartel de la noche 3 («La nave») cerrado con candado.
+
+## Estilos duros
+
+El DJ de hard techno trae un estilo distinto en cada tema: noche 1 «Apertura» (hard, 145) y «Hierro» (industrial, 150); noche 2 «Lleno» (hard acid, 148), «Hielo» (schranz, 156) y «Techo» (industrial).
+
+- **Industrial**: retumbe saturado con cola de sala, golpes metálicos, estallidos de ruido y sirena en el drop final. Toms al final de cada frase.
+- **Hard acid**: línea tipo 303 con filtro resonante, acentos y ligados, generada con semilla por tema; el filtro se abre hacia el drop final. Charles a semicorcheas antes de cada tiempo par.
+- **Schranz**: bajo al galope, bucle de chapa a contratiempo, stabs saturados y doble bombo (gatillo) al final de cada compás.
+- **Escuchar**: `?demo` en la portada → «Escuchar los estilos duros» los toca seguidos con un batería automático.
+- La salida lleva limitador y recorte suave: los picos ya no pasan de 1.
+
+## F4 · pulido
+
+- **Víspera guiada**: flecha flotante sobre lo siguiente que hay que tocar, punto amarillo en la pestaña del portátil que falta y lista de pasos en el teléfono.
+- **Tutorial en el primer tema de la noche 1**: ventanas más anchas (±180 ms, perfecto ±65 ms), etiquetas sobre cada pieza con la que toca resaltada, y pistas en el panel (bombo con el gatillo, charles, caja, crash del drop) que no se tapan al fallar. La calibración también muestra las etiquetas y resalta la caja.
+- **Sonido**: murmullo del público que se oye tras la puerta durante el fundido y se abre al entrar; más bajo mientras suena un tema. El público grita al entrar cada drop.

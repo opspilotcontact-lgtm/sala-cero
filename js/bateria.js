@@ -88,6 +88,34 @@ export class Bateria {
   }
 
   // h = altura de la caja; el resto del kit se escala con ella
+  // etiquetas flotantes sobre cada pieza (tutorial de la noche 1 y calibración)
+  mostrarEtiquetas(v, resaltar = null) {
+    if (!this.etiquetas) {
+      if (!v) return;
+      this.etiquetas = {};
+      for (const [n, pz] of Object.entries(this.piezas)) {
+        const l = document.createElement('canvas'); l.width = 512; l.height = 128; const c = l.getContext('2d');
+        c.fillStyle = 'rgba(6,6,12,0.78)'; c.beginPath(); c.roundRect?.(8, 14, 496, 100, 50); c.fill();
+        c.fillStyle = pz.color; c.font = '800 56px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillText(n === 'bombo' ? 'BOMBO · gatillo' : pz.etiqueta.toUpperCase(), 256, 66);
+        const tex = new THREE.CanvasTexture(l); tex.colorSpace = THREE.SRGBColorSpace;
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true, toneMapped: false }));
+        sp.scale.set(n === 'bombo' ? 0.2 : 0.13, n === 'bombo' ? 0.05 : 0.0325, 1); sp.renderOrder = 30;
+        this.grupo.add(sp); this.etiquetas[n] = sp;
+      }
+    }
+    const w = new THREE.Vector3();
+    for (const [n, sp] of Object.entries(this.etiquetas)) {
+      sp.visible = v;
+      if (!v) continue;
+      this.piezas[n].ancla.getWorldPosition(w); this.grupo.worldToLocal(w);
+      sp.position.copy(w).add(n === 'bombo' ? new THREE.Vector3(0, 0.33, 0.02) : new THREE.Vector3(0, 0.085, 0));
+      const k = resaltar === n ? 1.35 + 0.15 * Math.sin(performance.now() / 120) : 1;
+      sp.material.opacity = resaltar && resaltar !== n ? 0.45 : 1;
+      sp.scale.set((n === 'bombo' ? 0.2 : 0.13) * k, (n === 'bombo' ? 0.05 : 0.0325) * k, 1);
+    }
+  }
+
   ajustarAltura(h) {
     this.h = h;
     for (const p of Object.values(this.piezas)) {

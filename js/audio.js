@@ -68,7 +68,42 @@ export class Motor {
     this.curvaDura = new Float32Array(1024);
     for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; this.curvaDura[i] = Math.tanh(7 * x) * 0.8 + 0.2 * Math.sign(x) * Math.min(1, Math.abs(x) * 3); }
 
+    this.#murmullo();
     this.#cargarMuestras();
+  }
+
+  // murmullo del público: tres bandas de ruido con «voces» que suben y bajan, tras una puerta (filtro)
+  #murmullo() {
+    const ctx = this.ctx;
+    this.murmulloVol = ctx.createGain(); this.murmulloVol.gain.value = 0;
+    this.puerta = this.#filtro('lowpass', 250, 0.5);
+    this.puerta.connect(this.murmulloVol).connect(this.comp);
+    this.murmulloVol.connect(this.envioBase);
+    for (const [f, ritmo, nivel] of [[320, 0.9, 0.5], [750, 1.7, 0.35], [1600, 2.6, 0.18]]) {
+      const src = ctx.createBufferSource(); src.buffer = this.ruido; src.loop = true; src.start(0, Math.random() * 1.5);
+      const voz = ctx.createGain(); voz.gain.value = nivel;
+      const lfo = ctx.createOscillator(); lfo.frequency.value = ritmo; const prof = ctx.createGain(); prof.gain.value = nivel * 0.5;
+      lfo.connect(prof).connect(voz.gain); lfo.start();
+      src.connect(this.#filtro('bandpass', f, 0.8)).connect(voz).connect(this.puerta);
+    }
+    this.estadoPublico = { nivel: 0, apertura: 0 };
+  }
+  // nivel 0..1 (cuánta gente y cuánto hablan) · apertura 0 (detrás de la puerta) .. 1 (dentro)
+  publico(nivel, apertura) {
+    if (!this.ctx) return;
+    const e = this.estadoPublico, t = this.ahora;
+    if (Math.abs(e.nivel - nivel) > 0.01) { this.murmulloVol.gain.setTargetAtTime(0.09 * nivel, t, 0.4); e.nivel = nivel; }
+    if (Math.abs(e.apertura - apertura) > 0.01) { this.puerta.frequency.setTargetAtTime(250 + 5500 * apertura * apertura, t, 0.25); e.apertura = apertura; }
+  }
+  // grito del público cuando entra un drop
+  ovacion(t, fuerza = 1) {
+    if (!this.ctx) return;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.1 * fuerza, t + 0.15); g.gain.exponentialRampToValueAtTime(0.0001, t + 2.2);
+    const bp = this.#filtro('bandpass', 700, 1.2);
+    bp.frequency.setValueAtTime(600, t); bp.frequency.linearRampToValueAtTime(1300, t + 0.4); bp.frequency.linearRampToValueAtTime(900, t + 2);
+    this.#ruido(t, 2.3).connect(bp).connect(g).connect(this.comp); g.connect(this.envioBase);
+    this.aplauso(t + 0.3, 2.5, 0.5 * fuerza);
   }
 
   get ahora() { return this.ctx ? this.ctx.currentTime : 0; }

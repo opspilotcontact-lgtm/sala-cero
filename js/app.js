@@ -109,13 +109,14 @@ function abrirLaNoche(decisiones, programa) {
   J.iTema = 0; J.resultados = []; J.energia = J.puertas.energiaInicial; J.energiaSuma = 0; J.energiaN = 0;
   motor.aplauso(motor.ahora + 0.2, 3, 0.3);
   // fundido: habitación → negro → sala
+  J.entrando = true;
   fundir('#000', () => { verSala(); if (renderer.xr.isPresenting) colocarKit(); },
     () => { if (J.calibrado) { J.estado = 'listo'; J.mensaje = ''; } else empezarCalibracion(); });
 }
 // fundido a un color: a mitad cambia de escena, al final sigue el juego
 function fundir(color, alMedio, alFinal, sube = 1.2) {
   fundido.material.color.set(color);
-  J.estado = 'transicion'; J.trans = { t: 0, cambiado: false, alMedio, alFinal, sube };
+  J.estado = 'transicion'; J.trans = { t: 0, cambiado: false, alMedio, alFinal, sube, entrada: !!J.entrando }; J.entrando = false;
 }
 function siguienteVispera() {
   if (J.partida.noche > 2) { J.partida = nuevaPartida(); guardarPartida(); }
@@ -153,7 +154,9 @@ function empezarTema() {
   J.climax = J.partida.noche === 2 && J.iTema === J.temas.length - 1;
   climax.reiniciar(); climax.activo = J.climax;
   base.empezar(tema, t0);
-  guia.cargar(tema, t0, J.desfase);
+  // primer tema de la noche 1: ventanas más anchas y pistas en el panel
+  J.tutorial = !J.demo && J.partida.noche === 1 && J.iTema === 0;
+  guia.cargar(tema, t0, J.desfase, J.tutorial ? { ventana: 0.18, perfecto: 0.065 } : {});
   J.estado = 'tocando';
 }
 function terminarTema() {
@@ -415,6 +418,8 @@ function paso(dt, frame) {
       const s = T.seccionEn(Math.min(Math.floor(pOido), T.total - 1));
       seccion = s; activo = true;
       fase = (((oido - J.t0) / T.beat) % 1 + 1) % 1;
+      if (s.id !== J.seccionId && (s.id === 'drop' || s.id === 'drop2'))
+        motor.ovacion(motor.ahora + 0.05, (0.3 + 0.7 * J.energia) * (0.3 + 0.7 * J.puertas.asistencia / 150));
       J.seccionId = s.id;
       if ((s.id === 'drop' || s.id === 'drop2') && J.puertas.inventario.co2 && !J.co2Hecho.has(s.id)) {
         J.co2Hecho.add(s.id); sala.disparoCO2(); motor.co2();
@@ -441,6 +446,18 @@ function paso(dt, frame) {
   }
   J.golpe = Math.max(0, J.golpe - dt * 2.5);
 
+  // el público: detrás de la puerta durante el fundido de entrada, dentro en la sala; más callado mientras suena un tema
+  const gente = J.puertas ? J.puertas.asistencia / 150 : 0;
+  if (J.trans && J.trans.entrada) motor.publico(0.8 * gente, J.trans.t < J.trans.sube ? 0.1 * J.trans.t : 1);
+  else if (!mundo.visible) motor.publico(0, 0);
+  else if (J.estado === 'tocando') motor.publico(0.35 * gente, 1);
+  else motor.publico(0.75 * gente, 1);
+
+  // etiquetas en la batería: calibración y arranque de la noche 1
+  const etiquetas = mundo.visible && !J.demo && (J.estado === 'calibrar' ||
+    (J.partida.noche === 1 && ((J.estado === 'listo' && J.iTema === 0) || (J.estado === 'tocando' && J.tutorial && ['intro', 'subida', null].includes(J.seccionId)))));
+  bateria.mostrarEtiquetas(etiquetas, J.estado === 'calibrar' ? 'caja' : J.estado === 'listo' ? 'crash' : pistaTutorial()?.pieza);
+
   if (mundo.visible) {
     luces.paso(activo ? J.tema : null, pOido, fase, dt);
     // brazos arriba: en los drops con la sala caliente, y todos con la criatura
@@ -465,6 +482,10 @@ function dibujarPanel(seccion) {
       break;
     case 'listo': {
       const T = J.temas[J.iTema];
+      if (J.partida.noche === 1 && J.iTema === 0 && !J.demo) {
+        e.texto = (J.mensaje ? J.mensaje + '\n' : '') + `${J.puertas.asistencia} personas esperan.\nGolpea el CRASH (el platillo naranja, arriba a la izquierda) para empezar.\nCuando un anillo se cierra sobre una pieza, golpéala.`;
+        break;
+      }
       e.texto = (J.mensaje ? J.mensaje + '\n' : '') +
         `${J.puertas.asistencia} personas en la sala · tema ${J.iTema + 1} de ${J.temas.length}\n«${T.titulo}» · ${T.estiloNombre} ${T.bpm} BPM\nGolpea el CRASH para empezar.\n` +
         `${renderer.xr.isPresenting ? 'A recoloca la batería · ' : ''}${teclaRecal()} recalibra.`;
@@ -477,6 +498,8 @@ function dibujarPanel(seccion) {
       e.energia = q(J.energia); e.subidon = q(J.subidon); e.precision = Math.round(guia.precision * 100) / 100; e.racha = s.racha;
       if (J.juicio && performance.now() - J.juicio.t < 350) { e.juicio = TEXTO_JUICIO[J.juicio.tipo]; e.juicioColor = COLOR_JUICIO[J.juicio.tipo]; }
       if (seccion?.id === 'break' && !e.juicio) e.texto = J.climax ? '¡El techo cruje! Dale al BOMBO' : 'Break: toca libre, carga el subidón';
+      const pista = pistaTutorial();
+      if (pista) e.texto = pista.texto;            // en el tutorial la pista se ve también al fallar
       break;
     }
     case 'entreTemas': {
@@ -503,3 +526,17 @@ function espejoHTML(t) {
 
 // ganchos para pruebas desde la consola
 window.__sala = { J, motor, guia, bateria, base, luces, vispera, sala, climax, camera, empezarTema, empezarCalibracion, guardarDesfase, terminarTema, amanecer, abrirLaNoche };
+
+// pistas del primer tema: qué entra en cada momento
+function pistaTutorial() {
+  if (!J.tutorial || J.estado !== 'tocando' || !J.tema) return null;
+  const T = J.tema, p = (motor.ahora - motor.latencia() - J.t0) / T.paso;
+  if (p < 0) return { pieza: 'bombo', texto: 'Cuenta de 4… el primero es el BOMBO: aprieta el GATILLO' };
+  const s = T.seccionEn(Math.floor(p)), c = Math.floor((p - s.inicio) / 16);
+  if (s.id === 'intro') return c < 4 ? { pieza: 'bombo', texto: 'BOMBO: aprieta el GATILLO cuando el anillo rosa se cierre' }
+    : { pieza: 'charles', texto: 'Ahora el CHARLES (amarillo) entre bombo y bombo' };
+  if (s.id === 'subida') return c < 4 ? { pieza: 'charles', texto: 'Sigue: bombo con el gatillo, charles con la baqueta' }
+    : { pieza: 'caja', texto: 'Entra la CAJA (roja) en el 2 y el 4' };
+  if (s.id === 'drop' && c < 2) return { pieza: 'crash', texto: '¡DROP! El CRASH al empezar dispara el golpe de luz' };
+  return null;
+}
