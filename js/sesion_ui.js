@@ -204,7 +204,7 @@ export class SesionUI {
       const x = 30 + k * 300, on = this.pista === p.id;
       c.fillStyle = on ? p.color : '#232633'; rect(c, x, 162, 290, 40, 10); c.fill();
       c.fillStyle = on ? '#0d0e14' : '#eef0f5'; c.font = `700 22px ${SANS}`;
-      c.fillText(`${p.nombre} · ${n ? `${ins} · ${n} notas` : 'vacía'}`, x + 14, 189);
+      c.fillText(`${p.nombre} · ${n ? `${ins} (${n})` : 'vacía'}`, x + 14, 189);
       s.boton(x, 158, 290, 48, () => { this.pista = p.id; this.estudio.parar(); this.parar(); this.#tocado(); });
     });
     c.fillStyle = '#6b7183'; c.font = `italic 500 20px ${SANS}`; c.fillText('Las tres suenan a la vez', 940, 189);
