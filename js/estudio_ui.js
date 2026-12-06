@@ -1,5 +1,6 @@
-// La pestaña Estudio del portátil y el teclado sobre la mesa.
-// Escuchar: la capa suena en bucle sobre bombo, charles y los acordes del estilo del DJ.
+// La pestaña Estudio del portátil (paso «Pistas» de tu tema) y el teclado sobre la mesa.
+// En el tema: la pista suena dentro del drop final con todo lo demás (base, batería y tus otras pistas).
+// Sola: la pista en bucle sobre bombo, caja y charles.
 // Grabar: un compás de cuenta y luego 4 vueltas; lo que tocas en el teclado se cuantiza a la rejilla.
 import * as THREE from 'three';
 import { Superficie, rect } from './ui.js';
@@ -26,7 +27,7 @@ export class EstudioUI {
     this.#micro();
   }
 
-  // edita la melodía o el estribillo de tu tema (this.cual lo fija el asistente)
+  // edita una de tus pistas: melodía, estribillo o voz (this.cual lo fija el asistente)
   get capa() {
     const t = this.v.partida.tema, k = this.cual || 'melodia';
     if (!('donde' in t[k])) t[k] = completarCapa(t[k]);
@@ -82,13 +83,15 @@ export class EstudioUI {
     this.usarMuestra(buf);
   }
   // también para las pruebas: cualquier AudioBuffer mono sirve
+  // la grabación va a la pista Voz: así suena a la vez que la melodía y el estribillo, no en su lugar
   usarMuestra(buf) {
-    const m = this.v.motor, capa = this.capa;
+    const m = this.v.motor, t = this.v.partida.tema, capa = t.voz || this.capa;
     guardarMuestra(buf); m.fijarMuestra(buf);
     capa.instrumento = 'micro';
-    if (!notasCapa(capa)) capa.riff = Array.from({ length: 16 }, (_, i) => (i % 4 === 0 ? 0 : i === 14 ? 3 : -1));
+    if (!notasCapa(capa)) capa.riff = Array.from({ length: 16 }, (_, i) => (i % 8 === 0 ? 0 : i === 14 ? 3 : -1));
     m.instrumento('micro', m.ahora + 0.05, 220, 1.6, capa);
-    this.v.decir('Muestra grabada. Ya es un instrumento: «Tu voz». Afínala en la rejilla.');
+    this.v.sesion?.irAPista('voz'); this.v.pestana = 'tema';
+    this.v.decir('Voz grabada en tu pista «Voz». Suena junto a la melodía y el estribillo: afínala en la rejilla.');
   }
   set visible(v) { this.teclado.malla.visible = this.cajaTeclado.visible = v; if (!v) this.parar(); }
   pasoMicro(t) {
@@ -108,6 +111,7 @@ export class EstudioUI {
   grabar() { this.grabando = true; this.#arrancar(); }
   #arrancar() {
     const m = this.v.motor; if (!m.ctx) return;
+    this.v.sesion?.parar();
     this.r = this.#ritmo(); this.t0 = m.ahora + 0.15; this.sig = 0; this.sonando = true;
     this.cuenta = this.grabando ? 16 : 0;              // un compás de cuenta al grabar
     if (this.grabando) this.capaPrevia = JSON.stringify(this.capa.riff);
@@ -182,19 +186,26 @@ export class EstudioUI {
     c.restore();
   }
   #pintar(c, s) {
-    const capa = this.capa, W = s.W;
-    const chip = (x, y, w, h, txt, on, accion, color = '#eef0f5') => {
+    const capa = this.capa, W = s.W, ses = this.v.sesion;
+    const chip = (x, y, w, h, txt, on, accion, color = '#eef0f5', tam = 26) => {
       c.fillStyle = on ? color : '#232633'; rect(c, x, y, w, h, 10); c.fill();
-      c.fillStyle = on ? '#0d0e14' : '#eef0f5'; c.font = `700 28px ${SANS}`; c.textAlign = 'center';
+      c.fillStyle = on ? '#0d0e14' : '#eef0f5'; c.font = `700 ${tam}px ${SANS}`; c.textAlign = 'center';
       c.fillText(txt, x + w / 2, y + h / 2 + 2); c.textAlign = 'left';
       s.boton(x, y, w, h, () => { accion(); this.v.tic(); this.v.repintar(); });
     };
     // instrumento y transporte
-    INSTRUMENTOS.forEach((ins, k) => chip(30 + k * 128, 118, 120, 56, ins.nombre, capa.instrumento === ins.id, () => { capa.instrumento = ins.id; this.tocar(0); }));
-    chip(550, 118, 150, 56, this.sonando && !this.grabando ? '■ Parar' : '▶ Escuchar', this.sonando && !this.grabando, () => (this.sonando ? this.parar() : this.escuchar()), '#7dffb0');
-    chip(710, 118, 150, 56, this.grabando ? '■ Parar' : '● Grabar', this.grabando, () => (this.grabando ? this.parar() : this.grabar()), '#ff3b5c');
-    chip(870, 118, 170, 56, 'Inspírame', false, () => { inspirar(capa); this.escuchar(); });
-    chip(1050, 118, 130, 56, 'Borrar', false, () => { capa.riff.fill(-1); capa.bajo.fill(0); });
+    INSTRUMENTOS.forEach((ins, k) => chip(30 + k * 112, 118, 106, 56, ins.nombre, capa.instrumento === ins.id, () => { capa.instrumento = ins.id; this.tocar(0); }, '#eef0f5', 22));
+    // escuchar: dentro del tema (con todo) o la pista sola
+    const enTema = !!ses?.prev?.forzar;
+    const todo = () => (enTema ? ses.parar() : ses.escuchar('drop2', { compases: 4, forzar: this.cual || 'melodia' }));
+    chip(484, 118, 196, 56, enTema ? '■ Parar' : '▶ En el tema', enTema, todo, '#7dffb0', 24);
+    chip(688, 118, 120, 56, this.sonando && !this.grabando ? '■ Parar' : '▶ Sola', this.sonando && !this.grabando, () => (this.sonando ? this.parar() : this.escuchar()), '#3bd1ff', 24);
+    chip(816, 118, 140, 56, this.grabando ? '■ Parar' : '● Grabar', this.grabando, () => (this.grabando ? this.parar() : this.grabar()), '#ff3b5c', 24);
+    chip(964, 118, 156, 56, 'Inspírame', false, () => { inspirar(capa, capa.instrumento); if (enTema) ses.escuchar('drop2', { compases: 4, forzar: this.cual }); else this.escuchar(); }, '#eef0f5', 24);
+    chip(1128, 118, 122, 56, 'Borrar', false, () => { capa.riff.fill(-1); capa.bajo.fill(0); }, '#eef0f5', 24);
+    // cabeza de reproducción: la del estudio o la del tema sonando
+    let col = this.sonando ? this.columna : -1;
+    if (enTema && ses.donde) col = Math.floor(ses.donde.paso / 4) * 4 % 16;
 
     // rejilla del riff
     const x0 = 100, cw = 68, y0 = 192, rh = 50;
@@ -202,14 +213,14 @@ export class EstudioUI {
       const y = y0 + (5 - f) * rh;
       c.fillStyle = COLOR_FILA[f]; c.font = `700 26px ${SANS}`; c.fillText(GRADOS[f].nombre, 34, y + 34);
       for (let i = 0; i < 16; i++) {
-        const x = x0 + i * cw, on = capa.riff[i] === f, cabeza = this.sonando && this.columna >= 0 && i >= this.columna && i < this.columna + 4;
+        const x = x0 + i * cw, on = capa.riff[i] === f, cabeza = col >= 0 && i >= col && i < col + 4;
         c.fillStyle = on ? COLOR_FILA[f] : cabeza ? '#2c3042' : i % 4 === 0 ? '#1f222e' : '#171922';
         rect(c, x + 3, y + 3, cw - 6, rh - 6, 6); c.fill();
         s.boton(x, y, cw, rh, () => { capa.riff[i] = capa.riff[i] === f ? -1 : f; if (capa.riff[i] >= 0) this.tocar(f); this.v.repintar(); });
       }
     }
     // bajo propio (solo en la melodía): apagado · nota · octava arriba
-    const yb = y0 + 6 * rh + 14, conBajo = this.cual !== 'estribillo';
+    const yb = y0 + 6 * rh + 14, conBajo = (this.cual || 'melodia') === 'melodia';
     if (conBajo) c.fillStyle = '#9aa1b2', c.font = `700 26px ${SANS}`, c.fillText('Bajo', 30, yb + 34);
     for (let i = 0; conBajo && i < 16; i++) {
       const x = x0 + i * cw, v = capa.bajo[i];
@@ -234,12 +245,13 @@ export class EstudioUI {
     c.fillStyle = '#9aa1b2'; c.font = `italic 500 25px ${SANS}`;
     const n = notasCapa(capa);
     const est = this.grabando ? (this.sig < this.cuenta ? 'Cuenta… prepárate' : 'Grabando: toca el teclado de la mesa (o 1-6)')
-      : n ? `${n} notas. Suena en las partes que marques en la Base, siguiendo tus acordes.`
-        : 'Graba un riff tocando el teclado de la mesa, o pinta notas en la rejilla.';
+      : enTema ? 'Sonando dentro del drop final, con la base, tu batería y tus otras pistas.'
+      : n ? `${n} notas. Suena junto a tus otras pistas donde la enciendas en Mezcla.`
+        : 'Vacía. Pinta notas en la rejilla, toca el teclado de la mesa con «Grabar» o dale a «Inspírame».';
     const voz = capa.instrumento === 'micro';
     const hayMuestra = !!this.v.motor.muestraDe?.(false);
     const estVoz = this.estadoVoz ? (this.estadoVoz === 'permiso' ? 'Pidiendo el micro…' : this.estadoVoz === 'cuenta' ? `Prepárate… ${this.cuentaVoz}` : 'Grabando 2 s: canta, da una palmada, golpea algo…')
-      : !hayMuestra ? 'Graba un sonido con el micro de la mesa (botón REC) o aquí.' : 'La rejilla afina tu muestra sobre cada acorde.';
+      : !hayMuestra ? 'Graba tu voz con el micro de la mesa (botón REC) o aquí: 2 s, canta o di algo.' : 'Cada nota de la rejilla es tu voz afinada sobre el acorde.';
     c.fillText(voz ? estVoz : est, 30, ya + 112);
     if (voz) {
       chip(870, ya + 84, 200, 48, this.estadoVoz ? '● …' : '● Grabar voz', !!this.estadoVoz, () => this.grabarVoz(), '#ff3b5c');

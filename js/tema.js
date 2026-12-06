@@ -261,11 +261,12 @@ export class Base {
         { brillo: capa.brillo, dist: capa.dist, eco: Math.round(capa.eco * vol), sala: capa.sala, reves: capa.reves });
     }
 
-    // tu estribillo: un segundo riff (por defecto, synth abierto) donde lo pongas
-    const capaB = T.capaB;
-    if (mz && capaB && capaB.riff[i] >= 0 && mz.estribillo[s.id]) {
-      m.instrumento(capaB.instrumento, t, frecuenciaRiff(capaB, capaB.riff[i], ch), T.paso * duracionPasos(capaB.riff, i) * 0.95,
-        { brillo: capaB.brillo, dist: capaB.dist, eco: capaB.eco, sala: capaB.sala, reves: capaB.reves });
+    // tu estribillo y tu voz: dos pistas más que suenan a la vez que la melodía, donde las pongas en la mezcla
+    for (const [pista, id] of [[T.capaB, 'estribillo'], [T.capaV, 'voz']]) {
+      if (mz && pista && pista.riff[i] >= 0 && mz[id]?.[s.id]) {
+        m.instrumento(pista.instrumento, t, frecuenciaRiff(pista, pista.riff[i], ch), T.paso * duracionPasos(pista.riff, i) * 0.95,
+          { brillo: pista.brillo, dist: pista.dist, eco: pista.eco, sala: pista.sala, reves: pista.reves });
+      }
     }
 
     // colchón en la intro y en el break

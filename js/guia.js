@@ -6,7 +6,7 @@ import * as THREE from 'three';
 const pad = p => p === 'charlesAbierto' ? 'charles' : p;
 export const VENTANA = 0.13;         // s: más lejos de una nota, el golpe no cuenta para ella
 export const PERFECTO = 0.045;
-const ANTICIPO = 1.1;               // s que tarda un anillo en cerrarse
+const ANTICIPO = 1.1;               // s que tarda un anillo en cerrarse (Aprendiz: más)
 const POOL = 64;
 
 export class Guia {
@@ -23,7 +23,7 @@ export class Guia {
     // el borde fijo de cada pad: dónde tiene que estar el anillo al golpear
     for (const p of Object.values(bateria.piezas)) {
       const borde = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: p.color, transparent: true, opacity: 0.22, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }));
-      borde.scale.setScalar(p.r); borde.position.y = 0.002; p.ancla.add(borde); p.borde = borde;
+      borde.scale.setScalar(p.r); borde.position.y = 0.002; p.ancla.add(borde); p.borde = borde; borde.visible = false;
     }
     this.reiniciar();
   }
@@ -35,8 +35,8 @@ export class Guia {
   }
 
   // ventana y perfecto se pueden ensanchar (el primer tema de la noche 1 es más generoso)
-  cargar(tema, t0, desfase, { ventana = VENTANA, perfecto = PERFECTO } = {}) {
-    this.ventana = ventana; this.perfecto = perfecto;
+  cargar(tema, t0, desfase, { ventana = VENTANA, perfecto = PERFECTO, anticipo = ANTICIPO } = {}) {
+    this.ventana = ventana; this.perfecto = perfecto; this.anticipo = anticipo;
     this.tema = tema;
     this.notas = tema.notas.map(n => ({ ...n, t: t0 + n.paso * tema.paso, estado: null }));
     this.t0 = t0; this.desfase = desfase; this.miss = 0;
@@ -44,7 +44,10 @@ export class Guia {
     this.stats.total = this.notas.length;
   }
 
-  vaciar() { this.notas = []; for (const a of this.anillos) a.visible = false; }
+  vaciar() {
+    this.notas = []; for (const a of this.anillos) a.visible = false;
+    for (const p of Object.values(this.bat.piezas)) if (p.borde) p.borde.visible = false;
+  }
 
   // devuelve { tipo, nota? } — tipo: perfecto | bien | relleno | extra
   juzgar(pieza, tGolpe) {
@@ -83,17 +86,22 @@ export class Guia {
       if (!n.estado) { n.estado = 'fallo'; this.stats.fallos++; this.stats.racha = 0; fallos.push(n); this.ultimo = { tipo: 'fallo', t: ahoraJuicio }; }
       this.miss = i + 1;
     }
-    // anillos
+    // anillos: solo el del próximo golpe de cada pad (sin anillos amontonados), y el borde fijo
+    // del pad solo aparece cuando le toca a ese pad
     let k = 0;
+    const ant = this.anticipo || ANTICIPO, conAnillo = new Set();
     for (let i = this.miss; i < this.notas.length && k < POOL; i++) {
       const n = this.notas[i];
       const falta = n.t - ahoraVisual;
-      if (falta > ANTICIPO) break;
+      if (falta > ant) break;
       if (n.estado || falta < -0.06) continue;
-      const p = this.bat.piezas[pad(n.pieza)]; if (!p) continue;
+      const pz = pad(n.pieza);
+      if (conAnillo.has(pz)) continue;
+      const p = this.bat.piezas[pz]; if (!p) continue;
+      conAnillo.add(pz);
       const a = this.anillos[k++];
       if (a.parent !== p.ancla) p.ancla.add(a);
-      const x = Math.max(0, falta) / ANTICIPO;               // 1 → 0
+      const x = Math.max(0, falta) / ant;                    // 1 → 0
       a.scale.setScalar(p.r * (1 + 1.6 * x));
       a.position.y = 0.004;
       a.material.color.set(p.color);
@@ -101,6 +109,7 @@ export class Guia {
       a.visible = true;
     }
     for (; k < POOL; k++) this.anillos[k].visible = false;
+    for (const [id, p] of Object.entries(this.bat.piezas)) if (p.borde) p.borde.visible = conAnillo.has(id);
     return fallos;
   }
 

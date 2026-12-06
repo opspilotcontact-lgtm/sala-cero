@@ -1,6 +1,6 @@
 // Tu tema: lo creas en la víspera y cierra la noche.
-// Estilo, tonalidad y tempo · largo de cada parte · tu batería (lo que vas a tocar) · qué capas de la base
-// suenan en cada parte · tu melodía y tu estribillo (guitarra, piano, synth o tu voz).
+// Estilo, tonalidad y tempo · largo de cada parte · tu batería (lo que vas a tocar) · tus tres pistas
+// (melodía, estribillo y voz, que suenan a la vez) · la mezcla: qué suena en cada parte.
 // Todo arranca de una plantilla sacada de los patrones reales de cada estilo.
 import { crearTema, ESTILOS } from './tema.js';
 import { nuevaCapa, completarCapa, inspirar, notasCapa } from './estudio.js';
@@ -29,6 +29,13 @@ export const CAPAS = [
   { id: 'arp', nombre: 'Arpegio', color: '#3bd1ff' },
   { id: 'melodia', nombre: 'Melodía', color: '#7dffb0' },
   { id: 'estribillo', nombre: 'Estribillo', color: '#ff2bd6' },
+  { id: 'voz', nombre: 'Voz', color: '#ffd23b' },
+];
+// tus pistas: cada una con su instrumento y su rejilla; suenan juntas, encima de la base
+export const PISTAS = [
+  { id: 'melodia', nombre: 'Melodía', color: '#7dffb0' },
+  { id: 'estribillo', nombre: 'Estribillo', color: '#ff2bd6' },
+  { id: 'voz', nombre: 'Voz', color: '#ffd23b' },
 ];
 export const ESTILOS_TEMA = ['techno', 'melodico', 'house', 'breaks', 'hard', 'industrial', 'acid', 'schranz'];
 export const TONOS = [
@@ -52,6 +59,7 @@ function mezclaInicial(estilo) {
   m.arp = en(estilo === 'melodico' ? ['drop', 'drop2'] : ['drop2']);
   m.melodia = en(['drop', 'drop2']);
   m.estribillo = en(['drop2']);
+  m.voz = en(['break', 'drop2']);
   return m;
 }
 
@@ -84,8 +92,17 @@ export function nuevoTema(estilo = 'techno', melodia = null) {
     // la plantilla trae melodía y estribillo de muestra (si no hay una tuya de antes): se borran con un toque
     melodia: completarCapa(melodia && notasCapa(melodia) ? melodia : inspirar(nuevaCapa(), 'guitarra')),
     estribillo: completarCapa(inspirar({ ...nuevaCapa(), brillo: 2, dist: 0, eco: 2, sala: 2, octava: 2, bajo: Array(16).fill(0) }, 'synth')),
+    voz: vozVacia(),
     paso: 0, listo: false,
   };
+}
+const vozVacia = () => completarCapa({ instrumento: 'micro', eco: 2, sala: 1, octava: 1 });
+// temas guardados antes de la pista de voz
+export function completarTema(tema) {
+  if (!tema) return tema;
+  if (!tema.voz) tema.voz = vozVacia();
+  if (!tema.mezcla.voz) tema.mezcla.voz = Object.fromEntries(PARTES.map(p => [p.id, p.id === 'break' || p.id === 'drop2']));
+  return tema;
 }
 // cambiar de estilo rehace batería, base y tempo (la melodía y el estribillo se quedan)
 export function cambiarEstilo(tema, estilo) {
@@ -117,9 +134,10 @@ function notasPropias(T, tema) {
 
 // el tema listo para la noche (o para escucharlo en la víspera)
 export function temaPropio(tema) {
+  completarTema(tema);
   const T = crearTema({ titulo: tema.titulo, estilo: tema.estilo, tono: tema.tono, variante: 1, bpm: tema.bpm, largos: tema.largos });
   T.notas = notasPropias(T, tema);
-  T.mezcla = tema.mezcla; T.capa = tema.melodia; T.capaB = tema.estribillo; T.propio = true; T.autor = tema;
+  T.mezcla = tema.mezcla; T.capa = tema.melodia; T.capaB = tema.estribillo; T.capaV = tema.voz; T.propio = true; T.autor = tema;
   return T;
 }
 

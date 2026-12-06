@@ -3,7 +3,7 @@
 // y un foco de prueba para ver las escenas de luz en tu habitación. Todo se toca con la punta de la baqueta.
 import * as THREE from 'three';
 import { Superficie, Toques, textoAjustado, rect } from './ui.js';
-import { dibujarCartel, lienzoCartel, PROPORCION } from './carteles.js';
+import { dibujarCartel, lienzoCartel, PROPORCION, PALETAS_CARTEL, LETRAS_CARTEL, DIBUJOS_CARTEL, FRASES_CARTEL, opcionesCartel } from './carteles.js';
 import { eventoDe, opcionDe } from './economia.js';
 import { EstudioUI } from './estudio_ui.js';
 import { Manos } from './manos.js';
@@ -13,11 +13,12 @@ import { descargarTema } from './exportar.js';
 import { aditivoMR } from './luzmr.js';
 import { CARTELES, ENTRADAS, COPAS, PROMOS, EXTRAS, EFECTOS, nuevasDecisiones, djDe, cartelDe,
   gastosPrevistos, euros, aciertoLuces } from './economia.js';
-import { FOCOS, ENTRADAS as ENTRADAS_LUZ, PROGRAMA_BASE } from './luces.js';
+import { FOCOS, ENTRADAS as ENTRADAS_LUZ, PROGRAMA_BASE, MOVIMIENTOS, ESTROBOS, PANTALLAS, EFECTOS_LUZ, nivelEstrobo } from './luces.js';
 
 const PARTES = [['intro', 'Intro'], ['subida', 'Subida'], ['drop', 'Drop'], ['break', 'Break'], ['drop2', 'Drop final'], ['final', 'Final']];
 const PALETAS_LUZ = [['#2b4cff', '#7a2bff'], ['#7a2bff', '#ff2b9a'], ['#ff2b5c', '#ffb02b'], ['#2bd9ff', '#2b4cff'],
-  ['#ff2bd6', '#2bfff0'], ['#ffb02b', '#ff2b5c'], ['#00ff88', '#2bfff0'], ['#ffffff', '#ffd23b']];
+  ['#ff2bd6', '#2bfff0'], ['#ffb02b', '#ff2b5c'], ['#00ff88', '#2bfff0'], ['#ffffff', '#ffd23b'],
+  ['#ff0000', '#ff6a00'], ['#00ffcc', '#ff00aa'], ['#5b00ff', '#00b3ff'], ['#ffffff', '#2b4cff']];
 const ESTILO_TXT = { techno: 'Techno', house: 'House', hard: 'Hard techno' };
 const LETRA_MANO = '"Segoe Print", "Bradley Hand", "Comic Sans MS", cursive';
 const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
@@ -154,8 +155,8 @@ export class Vispera {
     this.hojasImpresas = this.hojasImpresas.filter(h => h.userData.colgado);
     const n = partida.noche;
     this.mensajes = n === 1
-      ? ['Te dejo la sala esta noche. Y el último tema lo pones tú: tu tema cierra la noche.', 'En el portátil, «Tu tema»: te dejo una plantilla y vas paso a paso. Batería, base, melodía y estribillo.', 'Luego imprime el cartel, pon precios en la hoja y prepara las luces.']
-      : [comentarioTito(partida), `Esta semana tienes ${euros(partida.caja)} en caja. Ya puedes comprar láser y CO2.`, 'Tu tema de ayer sigue en el portátil. Mejóralo o haz otro: hoy cierra la noche grande.'];
+      ? ['Te dejo la sala esta noche. Y el último tema lo pones tú: tu tema cierra la noche.', 'En el portátil, «Tu tema»: te dejo una plantilla y vas paso a paso. Batería, tus pistas (melodía, estribillo y tu voz) y la mezcla.', 'Luego imprime el cartel, pon precios en la hoja y prepara las luces.']
+      : [comentarioTito(partida), `Esta semana tienes ${euros(partida.caja)} en caja. En la mesa de luces puedes pedir láser, CO2 y pantallas 360°.`, 'Tu tema de ayer sigue en el portátil. Mejóralo o haz otro: hoy cierra la noche grande.'];
     const ev = eventoDe(this.d);
     if (ev) this.mensajes.push('Una cosa más: ' + ev.texto.charAt(0).toLowerCase() + ev.texto.slice(1));
     this.repintar();
@@ -182,7 +183,7 @@ export class Vispera {
   }
   tituloCambiado() {
     this.temaCambiado();
-    if (this.d.impreso) { this.d.impreso = false; this.d.cartel = null; this.#decir('Le has cambiado el nombre: hay que imprimir otro cartel.'); }
+    if (this.d.impreso) { this.d.impreso = false; this.#decir('Le has cambiado el nombre: hay que imprimir otro cartel.'); }
   }
 
   repintar() {
@@ -233,54 +234,129 @@ export class Vispera {
       c.fillStyle = '#9aa1b2'; c.font = `500 40px ${SANS}`; c.textAlign = 'center';
       c.fillText('Primero termina tu tema (pestaña «Tu tema», botón «Tema listo»).', s.W / 2, s.H / 2); c.textAlign = 'left'; return;
     }
-    const th = 470, tw = th / PROPORCION, y = 125, gap = (s.W - 3 * tw) / 4;
-    CARTELES.forEach((k, i) => {
-      const x = gap + i * (tw + gap), elegido = this.d.cartel === k.id;
-      dibujarCartel(c, k.id, dj, this.partida.noche, x, y, tw, th);
-      c.strokeStyle = elegido ? '#7dffb0' : 'rgba(255,255,255,0.15)'; c.lineWidth = elegido ? 8 : 2; c.strokeRect(x, y, tw, th);
-      const enc = k.encaje[dj.estilo];
-      c.textAlign = 'center'; c.fillStyle = '#eef0f5'; c.font = `700 32px ${SANS}`;
-      c.fillText(`${k.nombre} · ${euros(k.coste)}`, x + tw / 2, y + th + 38);
-      c.fillStyle = enc > 1 ? '#7dffb0' : enc < 1 ? '#ff6b6b' : '#9aa1b2'; c.font = `600 28px ${SANS}`;
-      c.fillText(enc > 1 ? `Encaja con ${ESTILO_TXT[dj.estilo]}` : enc < 1 ? 'Choca con el estilo' : 'Neutro', x + tw / 2, y + th + 76);
-      c.textAlign = 'left';
-      s.boton(x, y, tw, th + 90, () => { if (this.d.impreso) return; this.d.cartel = k.id; this.#tic(); this.repintar(); }, { activo: !this.d.impreso });
-    });
-    // imprimir
-    const k = cartelDe(this.d), bx = s.W / 2 - 230, by = s.H - 78;
-    const listo = k && !this.d.impreso;
-    c.fillStyle = this.d.impreso ? '#1f2a1f' : listo ? '#eef0f5' : '#1c1e28'; rect(c, bx, by, 460, 60, 12); c.fill();
-    c.fillStyle = this.d.impreso ? '#7dffb0' : listo ? '#0d0e14' : '#5a6070'; c.font = `700 30px ${SANS}`; c.textAlign = 'center';
-    c.fillText(this.d.impreso ? 'Impreso ✓ · está en la impresora' : k ? `Imprimir cartel (${euros(k.coste)})` : 'Elige un cartel', s.W / 2, by + 31);
+    const d = this.d, o = (d.estiloCartel ||= opcionesCartel()), libre = !d.impreso, tema = this.partida.tema?.titulo || '';
+    if (!d.cartel) d.cartel = CARTELES[0].id;
+    // vista previa grande a la izquierda
+    const th = 560, tw = th / PROPORCION, px = 40, py = 104;
+    dibujarCartel(c, d.cartel, dj, this.partida.noche, px, py, tw, th, o, tema);
+    c.strokeStyle = 'rgba(255,255,255,0.25)'; c.lineWidth = 2; c.strokeRect(px, py, tw, th);
+    const k = cartelDe(d), enc = k.encaje[dj.estilo];
+    c.textAlign = 'center'; c.fillStyle = enc > 1 ? '#7dffb0' : enc < 1 ? '#ff6b6b' : '#9aa1b2'; c.font = `600 26px ${SANS}`;
+    c.fillText(enc > 1 ? `El diseño encaja con ${ESTILO_TXT[dj.estilo]}` : enc < 1 ? 'El diseño choca con el estilo' : 'Diseño neutro', px + tw / 2, py + th + 40);
     c.textAlign = 'left';
-    s.boton(bx, by, 460, 60, () => this.#imprimirCartel(), { activo: !!listo });
+    // editor a la derecha
+    const x0 = 480, ancho = s.W - 30 - x0;
+    const fila = (titulo, y, lista, actual, elegir, nombre = e => e.nombre, color = '#ffd23b', muestra = null) => {
+      c.fillStyle = '#9aa1b2'; c.font = `600 24px ${SANS}`; c.fillText(titulo, x0, y);
+      const n = lista.length, w = (ancho - (n - 1) * 8) / n;
+      lista.forEach((e, k) => {
+        const x = x0 + k * (w + 8), on = actual === k;
+        if (muestra?.(e)) {
+          const g = c.createLinearGradient(x, 0, x + w, 0); muestra(e).forEach((col, i, a) => g.addColorStop(i / (a.length - 1), col));
+          c.fillStyle = g; rect(c, x, y + 12, w, 52, 10); c.fill();
+          if (on) { c.strokeStyle = '#ffffff'; c.lineWidth = 5; rect(c, x, y + 12, w, 52, 10); c.stroke(); }
+          c.fillStyle = '#0d0e14';
+        } else {
+          c.fillStyle = on ? color : '#232633'; rect(c, x, y + 12, w, 52, 10); c.fill();
+          c.fillStyle = on ? '#0d0e14' : '#eef0f5';
+        }
+        c.font = `700 ${w < 120 ? 20 : 23}px ${SANS}`; c.textAlign = 'center'; c.fillText(nombre(e), x + w / 2, y + 46); c.textAlign = 'left';
+        s.boton(x, y + 12, w, 52, () => { elegir(k); this.#tic(); this.repintar(); }, { activo: libre });
+      });
+    };
+    fila('Diseño', 122, CARTELES, CARTELES.findIndex(x => x.id === d.cartel), k => { d.cartel = CARTELES[k].id; }, e => `${e.nombre} · ${euros(e.coste)}`, '#7dffb0');
+    fila('Colores', 222, PALETAS_CARTEL, o.paleta, k => { o.paleta = k; }, e => e.nombre, '#ffd23b', e => e.cols);
+    fila('Letra del nombre', 322, LETRAS_CARTEL, o.letra, k => { o.letra = k; });
+    fila('Dibujo de fondo', 422, DIBUJOS_CARTEL, o.dibujo, k => { o.dibujo = k; });
+    // frase: se pasa con flechas
+    c.fillStyle = '#9aa1b2'; c.font = `600 24px ${SANS}`; c.fillText('Frase', x0, 522);
+    const fr = FRASES_CARTEL[o.frase].replace('{tema}', tema.toUpperCase()) || '(sin frase)';
+    this.#chip(c, s, x0, 534, 70, '◀', () => { if (libre) o.frase = (o.frase + FRASES_CARTEL.length - 1) % FRASES_CARTEL.length; });
+    c.fillStyle = '#161821'; rect(c, x0 + 80, 534, ancho - 160, 52, 10); c.fill();
+    c.fillStyle = '#eef0f5'; c.font = `700 22px ${SANS}`; c.textAlign = 'center'; c.fillText(fr, x0 + ancho / 2, 568); c.textAlign = 'left';
+    this.#chip(c, s, x0 + ancho - 70, 534, 70, '▶', () => { if (libre) o.frase = (o.frase + 1) % FRASES_CARTEL.length; });
+    // imprimir
+    const bx = x0, by = s.H - 150, bw = ancho;
+    c.fillStyle = d.impreso ? '#1f2a1f' : '#eef0f5'; rect(c, bx, by, bw, 64, 12); c.fill();
+    c.fillStyle = d.impreso ? '#7dffb0' : '#0d0e14'; c.font = `700 30px ${SANS}`; c.textAlign = 'center';
+    c.fillText(d.impreso ? 'Impreso ✓ · está en la impresora' : `Imprimir cartel (${euros(k.coste)})`, bx + bw / 2, by + 42);
+    c.textAlign = 'left';
+    s.boton(bx, by, bw, 64, () => this.#imprimirCartel(), { activo: libre });
+    if (d.impreso) {
+      this.#chip(c, s, bx, by + 76, bw, 'Hacer otro (el impreso se queda en la mesa)', () => { d.impreso = false; this.#decir('Cambia lo que quieras y vuelve a imprimir.'); });
+    }
   }
 
+  // mesa de luces: escenas a la izquierda (una por parte del tema) y el equipo; a la derecha, la escena elegida
   #pantallaLuces(c, s) {
-    const cols = [30, 250, 520, 760, 930, 1170];
-    c.fillStyle = '#9aa1b2'; c.font = `600 26px ${SANS}`;
-    ['Parte', 'Colores', 'Foco', 'Estrobo', 'Entrada', ''].forEach((t, i) => c.fillText(t, cols[i], 128));
-    const fila = 84, y0 = 160;
+    const parte = this.parteLuz ||= 'drop', e = this.programa[parte];
+    // escenas
+    c.fillStyle = '#9aa1b2'; c.font = `600 24px ${SANS}`; c.fillText('Escenas', 30, 122);
     PARTES.forEach(([id, nombre], r) => {
-      const e = this.programa[id], y = y0 + r * fila;
-      c.fillStyle = r % 2 ? '#12141c' : '#161821'; c.fillRect(20, y, s.W - 40, fila - 8);
-      c.fillStyle = '#eef0f5'; c.font = `700 32px ${SANS}`; c.fillText(nombre, cols[0], y + 38);
-      // colores
-      const g = c.createLinearGradient(cols[1], 0, cols[1] + 220, 0); g.addColorStop(0, e.colores[0]); g.addColorStop(1, e.colores[1]);
-      c.fillStyle = g; rect(c, cols[1], y + 12, 220, 52, 10); c.fill();
-      s.boton(cols[1], y + 8, 220, 60, () => { const i = PALETAS_LUZ.findIndex(p => p[0] === e.colores[0] && p[1] === e.colores[1]); e.colores = [...PALETAS_LUZ[(i + 1) % PALETAS_LUZ.length]]; this.#tic(); this.repintar(); this.probar(id); });
-      // foco
-      const focos = ['wash', 'beam', ...(this.#tiene('laser') ? ['laser'] : [])];
-      this.#chip(c, s, cols[2], y + 12, 210, FOCOS[e.foco], () => { e.foco = focos[(focos.indexOf(e.foco) + 1) % focos.length]; this.probar(id); });
-      this.#chip(c, s, cols[3], y + 12, 140, e.estrobo ? 'Sí' : 'No', () => { e.estrobo = !e.estrobo; this.probar(id); }, e.estrobo);
-      const ents = Object.keys(ENTRADAS_LUZ);
-      this.#chip(c, s, cols[4], y + 12, 220, ENTRADAS_LUZ[e.entrada], () => { e.entrada = ents[(ents.indexOf(e.entrada) + 1) % ents.length]; });
-      this.#chip(c, s, cols[5], y + 12, 80, '▶', () => this.probar(id));
+      const y = 134 + r * 62, on = id === parte, es = this.programa[id];
+      c.fillStyle = on ? '#eef0f5' : '#1c1e28'; rect(c, 30, y, 230, 54, 10); c.fill();
+      const g = c.createLinearGradient(34, 0, 84, 0); g.addColorStop(0, es.colores[0]); g.addColorStop(1, es.colores[1]);
+      c.fillStyle = g; rect(c, 38, y + 9, 46, 36, 8); c.fill();
+      c.fillStyle = on ? '#0d0e14' : '#eef0f5'; c.font = `700 25px ${SANS}`; c.fillText(nombre, 96, y + 36);
+      s.boton(30, y, 230, 54, () => { this.parteLuz = id; this.#tic(); this.repintar(); this.probar(id); });
     });
-    c.fillStyle = '#9aa1b2'; c.font = `italic 500 26px ${SANS}`;
-    const consejo = aciertoLuces(this.programa) > 0.8 ? 'El técnico: «Así me gusta. Haces y estrobo en los drops, calma en el break».'
-      : 'El técnico: «En los drops, haces y estrobo. En el break, baño de color y nada de estrobo».';
-    c.fillText(consejo, 30, s.H - 34);
+    // equipo: lo que tienes y lo que puedes añadir a la compra de esta noche
+    c.fillStyle = '#9aa1b2'; c.font = `600 24px ${SANS}`; c.fillText('Equipo', 30, 540);
+    EFECTOS.forEach((ef, k) => {
+      const y = 552 + k * 58, tuyo = !!this.partida.inventario[ef.id], pedido = !!this.d.compras[ef.id];
+      c.fillStyle = tuyo ? '#1f2a1f' : pedido ? '#ffd23b' : '#232633'; rect(c, 30, y, 230, 50, 10); c.fill();
+      c.fillStyle = tuyo ? '#7dffb0' : pedido ? '#0d0e14' : '#eef0f5'; c.font = `700 20px ${SANS}`;
+      const corto = { humo: 'Humo', laser: 'Láser', co2: 'CO2', pantallas: 'Pantallas 360°' }[ef.id] || ef.nombre;
+      c.fillText(tuyo ? `✓ ${corto}` : pedido ? `✓ ${corto} · ${euros(ef.precio)}` : `${corto} · ${euros(ef.precio)}`, 42, y + 32);
+      if (!tuyo) s.boton(30, y, 230, 50, () => { this.#pedir(ef.id, !pedido); this.repintar(); });
+    });
+
+    // escena elegida
+    const x0 = 290, ancho = s.W - 30 - x0, nombre = PARTES.find(p => p[0] === parte)[1];
+    c.fillStyle = '#eef0f5'; c.font = `800 34px ${SANS}`; c.fillText(nombre, x0, 124); const anchoNombre = c.measureText(nombre).width;
+    const tip = { drop: 'Haces, estrobo y blackout antes: el golpe de luz', drop2: 'Todo dentro: es el momento grande', break: 'Calma: baño de color y sin estrobo', intro: 'Que la gente entre poco a poco', subida: 'Que suba la tensión', final: 'Se va apagando' }[parte];
+    c.fillStyle = '#9aa1b2'; c.font = `italic 500 21px ${SANS}`; c.fillText(`El técnico: «${tip}»`, x0 + anchoNombre + 24, 122);
+    this.#chip(c, s, s.W - 200, 92, 170, '▶ Probar', () => this.probar(parte));
+    const fila = (titulo, y, opciones, actual, elegir, falta = () => null) => {
+      c.fillStyle = '#9aa1b2'; c.font = `600 22px ${SANS}`; c.fillText(titulo, x0, y);
+      const n = opciones.length, w = (ancho - (n - 1) * 8) / n;
+      opciones.forEach(([id, txt], k) => {
+        const x = x0 + k * (w + 8), on = actual === id, sin = falta(id);
+        c.fillStyle = on ? '#eef0f5' : '#232633'; rect(c, x, y + 10, w, 50, 10); c.fill();
+        c.fillStyle = on ? '#0d0e14' : sin ? '#7a8090' : '#eef0f5'; c.font = `700 22px ${SANS}`; c.textAlign = 'center';
+        c.fillText(sin ? `${txt} +${euros(sin.precio)}` : txt, x + w / 2, y + 42); c.textAlign = 'left';
+        s.boton(x, y + 10, w, 50, () => {
+          // si eliges algo que no tienes, se añade a la compra de esta noche
+          if (sin) this.#pedir(sin.id, true);
+          elegir(id); this.#tic(); this.repintar(); this.probar(parte);
+        });
+      });
+    };
+    const sinEquipo = id => (this.#tiene(id) ? null : EFECTOS.find(x => x.id === id));
+    // colores
+    c.fillStyle = '#9aa1b2'; c.font = `600 22px ${SANS}`; c.fillText('Colores', x0, 168);
+    const nw = (ancho - (PALETAS_LUZ.length - 1) * 8) / PALETAS_LUZ.length;
+    PALETAS_LUZ.forEach((pl, k) => {
+      const x = x0 + k * (nw + 8), on = e.colores[0] === pl[0] && e.colores[1] === pl[1];
+      const g = c.createLinearGradient(x, 0, x + nw, 0); g.addColorStop(0, pl[0]); g.addColorStop(1, pl[1]);
+      c.fillStyle = g; rect(c, x, 178, nw, 50, 10); c.fill();
+      if (on) { c.strokeStyle = '#ffffff'; c.lineWidth = 5; rect(c, x, 178, nw, 50, 10); c.stroke(); }
+      s.boton(x, 178, nw, 50, () => { e.colores = [...pl]; this.#tic(); this.repintar(); this.probar(parte); });
+    });
+    fila('Foco', 258, Object.entries(FOCOS), e.foco, v => { e.foco = v; }, id => (id === 'laser' ? sinEquipo('laser') : null));
+    fila('Movimiento de las cabezas', 348, Object.entries(MOVIMIENTOS), e.mov || 'lento', v => { e.mov = v; });
+    fila('Estrobo', 438, ESTROBOS.map((t, k) => [k, t]), nivelEstrobo(e.estrobo), v => { e.estrobo = v; });
+    fila('Entrada', 528, Object.entries(ENTRADAS_LUZ), e.entrada, v => { e.entrada = v; });
+    fila(this.#tiene('pantallas') ? 'Pantalla LED y paredes 360°' : 'Pantalla LED', 618, Object.entries(PANTALLAS), e.pantalla || 'barras', v => { e.pantalla = v; });
+    fila('Efecto al entrar la parte', 708, Object.entries(EFECTOS_LUZ), e.efecto || 'nada', v => { e.efecto = v; }, id => (id === 'co2' || id === 'todo' ? sinEquipo('co2') : null));
+  }
+
+  // añade o quita un equipo de la compra de esta noche (se paga al abrir, igual que en la hoja)
+  #pedir(id, si) {
+    if (this.partida.inventario[id]) return;
+    const ef = EFECTOS.find(x => x.id === id);
+    if (si && !this.d.compras[id]) { this.d.compras[id] = true; this.#decir(`Apuntado en la hoja: ${ef.nombre} (${euros(ef.precio)}). ${ef.nota}.`); }
+    else if (!si && this.d.compras[id]) { delete this.d.compras[id]; this.#decir(`Quitado de la compra: ${ef.nombre}.`); }
   }
 
   #chip(c, s, x, y, w, txt, accion, on = false) {
@@ -425,7 +501,7 @@ export class Vispera {
     const k = cartelDe(this.d), dj = djDe(this.partida, this.d);
     if (!k || !dj) return;
     this.d.impreso = true;
-    const tex = new THREE.CanvasTexture(lienzoCartel(k.id, dj, this.partida.noche)); tex.colorSpace = THREE.SRGBColorSpace;
+    const tex = new THREE.CanvasTexture(lienzoCartel(k.id, dj, this.partida.noche, this.d.estiloCartel, this.partida.tema?.titulo)); tex.colorSpace = THREE.SRGBColorSpace;
     const ancho = 0.21, alto = ancho * PROPORCION;
     this.#imprimir(new THREE.Mesh(new THREE.PlaneGeometry(ancho, alto), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, side: THREE.DoubleSide })), alto);
     this.cartelTextura = tex;

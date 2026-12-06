@@ -11,7 +11,7 @@ const CLAVE_AJ = 'salacero.ajustes', CLAVE_VISTO = 'salacero.bienvenida';
 const BIENVENIDA = [
   { titulo: 'Bienvenido a Sala Cero', texto: [
     'Eres batería y montas la fiesta de una sala pequeña.',
-    'La víspera, sobre tu mesa real, creas TU TEMA: estilo, partes, la batería que vas a tocar, la base, la melodía y el estribillo. También pones precios, imprimes el cartel y preparas las luces.',
+    'La víspera, sobre tu mesa real, creas TU TEMA: estilo, partes, la batería que vas a tocar, tus tres pistas (melodía, estribillo y tu voz, que suenan a la vez) y la mezcla. También pones precios, imprimes el cartel y preparas las luces.',
     'Esa noche tocas en la sala: primero calienta la sala y tu tema cierra la noche. Al amanecer, la impresora te saca la caja.'] },
   { titulo: 'La víspera', texto: [
     'PORTÁTIL: agarra el RATÓN (gatillo de agarre) y deslízalo por la alfombrilla; el gatillo hace clic.',

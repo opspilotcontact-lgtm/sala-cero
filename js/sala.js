@@ -42,23 +42,57 @@ export class Sala {
   }
 
   #pantalla() {
+    // el título de tu tema, para el modo «Tu título»
+    this.lienzoTitulo = document.createElement('canvas'); this.lienzoTitulo.width = 1024; this.lienzoTitulo.height = 256;
+    this.texTitulo = new THREE.CanvasTexture(this.lienzoTitulo); this.texTitulo.wrapS = THREE.RepeatWrapping;
+    this.fijarTitulo('SALA CERO');
     this.uLed = {
       uT: { value: 0 }, uPulso: { value: 0 }, uEnergia: { value: 0.3 }, uStrobe: { value: 0 }, uBrillo: { value: 1 },
-      uColA: { value: this.colA }, uColB: { value: this.colB },
+      uColA: { value: this.colA }, uColB: { value: this.colB }, uModo: { value: 0 }, uTitulo: { value: this.texTitulo },
     };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uLed, toneMapped: false,
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
       fragmentShader: `
-        uniform float uT, uPulso, uEnergia, uStrobe, uBrillo; uniform vec3 uColA, uColB; varying vec2 vUv;
+        uniform float uT, uPulso, uEnergia, uStrobe, uBrillo, uModo; uniform vec3 uColA, uColB; uniform sampler2D uTitulo; varying vec2 vUv;
         void main(){
           vec2 uv = vUv;
-          float id = floor(uv.x * 36.0);
-          float h = 0.08 + uEnergia * 0.8 * (0.5 + 0.5 * sin(id * 1.7 + uT * 4.0)) * (0.55 + 0.45 * uPulso);
-          float barra = step(uv.y, h) * step(0.18, fract(uv.x * 36.0)) * step(0.25, fract(uv.y * 40.0));
           vec2 c = uv - 0.5; c.x *= 2.4;
-          float onda = pow(0.5 + 0.5 * sin(length(c) * 28.0 - uT * 7.0), 6.0) * uPulso;
-          vec3 col = mix(uColA, uColB, uv.x) * (barra * 1.1 + onda * 0.5 + 0.03);
+          vec3 col;
+          if (uModo < 0.5) {
+            // barras de ecualizador
+            float id = floor(uv.x * 36.0);
+            float h = 0.08 + uEnergia * 0.8 * (0.5 + 0.5 * sin(id * 1.7 + uT * 4.0)) * (0.55 + 0.45 * uPulso);
+            float barra = step(uv.y, h) * step(0.18, fract(uv.x * 36.0)) * step(0.25, fract(uv.y * 40.0));
+            float onda = pow(0.5 + 0.5 * sin(length(c) * 28.0 - uT * 7.0), 6.0) * uPulso;
+            col = mix(uColA, uColB, uv.x) * (barra * 1.1 + onda * 0.5 + 0.03);
+          } else if (uModo < 1.5) {
+            // túnel: marcos que vienen hacia ti al ritmo
+            float r = max(abs(c.x) / 2.4, abs(c.y)) + 0.001;
+            float z = 0.25 / r + uT * (1.0 + 2.0 * uEnergia);
+            float marco = smoothstep(0.75, 0.95, fract(z));
+            col = mix(uColA, uColB, fract(z * 0.25)) * marco * (0.35 + 0.9 * uPulso) * smoothstep(0.02, 0.2, r) + uColB * 0.03;
+          } else if (uModo < 2.5) {
+            // ondas: líneas de luz que se cruzan
+            float l = 0.0;
+            for (int k = 0; k < 5; k++) {
+              float fk = float(k);
+              float y = 0.5 + (0.12 + 0.25 * uEnergia) * sin(uv.x * (5.0 + fk * 1.7) + uT * (1.2 + fk * 0.4) + fk * 1.3);
+              l += 0.006 / (abs(uv.y - y) + 0.004);
+            }
+            col = mix(uColA, uColB, uv.x) * min(1.4, l * (0.35 + 0.5 * uPulso)) + uColA * 0.02;
+          } else if (uModo < 3.5) {
+            // tu título, pasando de lado
+            vec2 t = vec2(uv.x * 0.625 + uT * 0.06, uv.y * 1.3 - 0.15);
+            float a = (t.y > 0.0 && t.y < 1.0) ? texture2D(uTitulo, t).r : 0.0;
+            col = mix(uColA, uColB, 0.5 + 0.5 * sin(uv.x * 6.0 + uT * 2.0)) * a * (0.7 + 0.6 * uPulso) + uColB * 0.04 * uPulso;
+          } else {
+            // fuego: llamas que suben con la energía
+            float n = sin(uv.x * 23.0 + uT * 3.1) * 0.5 + sin(uv.x * 41.0 - uT * 4.7) * 0.3 + sin(uv.x * 67.0 + uT * 7.3) * 0.2;
+            float h = 0.25 + 0.5 * uEnergia * (0.6 + 0.4 * uPulso) + 0.12 * n;
+            float llama = smoothstep(h, h - 0.35, uv.y);
+            col = mix(uColA, uColB, uv.y / max(0.05, h)) * llama * 1.2 + vec3(1.0) * pow(llama, 6.0) * 0.4 * uPulso;
+          }
           col = mix(col * uBrillo, vec3(1.0), uStrobe);
           gl_FragColor = vec4(col, 1.0);
         }`,
@@ -75,6 +109,17 @@ export class Sala {
       p.position.set(lado * 8.95, PISO_SALA + 4, -9); p.rotation.y = -lado * Math.PI / 2; p.visible = false;
       this.g.add(p); this.paredesLed.push(p);
     }
+  }
+
+  fijarTitulo(texto) {
+    const l = this.lienzoTitulo, c = l.getContext('2d');
+    c.fillStyle = '#000'; c.fillRect(0, 0, l.width, l.height);
+    c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    let tam = 190; c.font = `900 ${tam}px Impact, "Arial Black", system-ui, sans-serif`;
+    const t = String(texto || '').toUpperCase();
+    while (c.measureText(t).width > l.width * 0.9 && tam > 60) { tam -= 10; c.font = `900 ${tam}px Impact, "Arial Black", system-ui, sans-serif`; }
+    c.fillText(t, l.width / 2, l.height / 2 + 8);
+    this.texTitulo.needsUpdate = true;
   }
 
   #co2() {
@@ -205,17 +250,18 @@ export class Sala {
     const u = this.uLed;
     u.uT.value = t; u.uPulso.value = pulso; u.uEnergia.value = info.activo ? 0.25 + 0.75 * energia : 0.15;
     u.uStrobe.value = Math.max(luz.estrobo * 0.6 * on, info.golpe, info.flash * 0.85);
-    u.uBrillo.value = on;
+    u.uBrillo.value = on; u.uModo.value = luz.modo || 0;
 
-    // haces
-    const vel = luz.beam > 0.6 ? 1.6 : 0.6;
+    // haces: velocidad y recorrido según el movimiento de la escena
+    const mov = luz.mov || (luz.beam > 0.6 ? 'rapido' : 'lento');
+    const vel = { quieto: 0.06, lento: 0.6, rapido: 1.7, barrido: 0.9 }[mov] ?? 0.6, recorrido = mov === 'barrido' ? 1.7 : mov === 'quieto' ? 0.4 : 1;
     this.focos.forEach((f, i) => {
       if (f.haciaEscenario) {
         f.pivote.rotation.x = -0.9 + 0.25 * Math.sin(t * vel * 0.7 + f.fase);
         f.pivote.rotation.z = 0.35 * Math.sin(t * vel * 0.5 + f.fase);
       } else {
-        f.pivote.rotation.x = 0.55 + 0.35 * Math.sin(t * vel * 0.8 + f.fase);
-        f.pivote.rotation.z = 0.5 * Math.sin(t * vel * 0.6 + f.fase * 1.7);
+        f.pivote.rotation.x = 0.55 + 0.35 * recorrido * Math.sin(t * vel * 0.8 + (mov === 'barrido' ? 0 : f.fase));
+        f.pivote.rotation.z = 0.5 * recorrido * Math.sin(t * vel * 0.6 + (mov === 'barrido' ? i * 0.15 : f.fase * 1.7));
       }
       const c = (i % 2 ? this.colB : this.colA);
       const k = (luz.beam * (0.55 + 0.45 * pulso) * (0.6 + 0.4 * energia) * on * this.humo + info.golpe) * (f.haciaEscenario ? 0.35 : 1);

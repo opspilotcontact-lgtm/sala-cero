@@ -1,45 +1,51 @@
-// «Tu tema» en el portátil: un asistente de 6 pasos (Estilo, Partes, Batería, Base, Melodía, Estribillo)
+// «Tu tema» en el portátil: un asistente de 5 pasos (Estilo, Partes, Batería, Pistas, Mezcla)
 // con un reproductor que toca el tema con tu batería, entero o una parte en bucle.
+// Pistas: melodía, estribillo y voz, cada una con su instrumento; suenan las tres a la vez.
+// Mezcla: dónde entra cada cosa (base y pistas) a lo largo del tema.
 import { rect } from './ui.js';
 import { Base, ESTILOS } from './tema.js';
-import { PARTES, PIEZAS, CAPAS, ESTILOS_TEMA, TONOS, cambiarEstilo, plantillaBateria, temaPropio, dificultadTema, nombreAlAzar, nuevoTema } from './sesion.js';
+import { PARTES, PIEZAS, CAPAS, PISTAS, ESTILOS_TEMA, TONOS, cambiarEstilo, plantillaBateria, temaPropio, dificultadTema, nombreAlAzar, nuevoTema, completarTema } from './sesion.js';
+import { INSTRUMENTOS } from './estudio.js';
 
 const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-export const PASOS = ['Estilo', 'Partes', 'Batería', 'Base', 'Melodía', 'Estribillo'];
+export const PASOS = ['Estilo', 'Partes', 'Batería', 'Pistas', 'Mezcla'];
 const AYUDA = [
   'Elige el estilo: trae su tempo, sus acordes y una plantilla de batería y base. Luego lo cambias todo.',
   'Las partes del tema y cuánto dura cada una. Toca un bloque para alargarlo o acortarlo.',
   'Esto es lo que vas a tocar esta noche. Pinta golpes en cada parte y escúchala en bucle.',
-  'Qué suena en cada parte. Encender y apagar capas es lo que hace subir y bajar a la gente.',
-  'Tu melodía: guitarra, piano, synth o tu voz (micro de la mesa). Sigue los acordes sola.',
-  'El estribillo: un segundo riff para el momento grande. Por defecto, un synth abierto.',
+  '',
+  'Aquí lo juntas todo: qué suena en cada parte. Encender y apagar es lo que hace subir y bajar a la gente.',
 ];
 const COLOR_PARTE = { intro: '#3b4a7a', subida: '#5b3b8a', drop: '#b8326a', break: '#2f6b74', drop2: '#d9437a', final: '#3b4a7a' };
 
 export class SesionUI {
   constructor(vispera, estudio) {
     this.v = vispera; this.estudio = estudio;
-    this.parteBat = 'drop'; this.base = null; this.prev = null;
+    this.parteBat = 'drop'; this.base = null; this.prev = null; this.pista = 'melodia';
   }
-  get tema() { return this.v.partida.tema; }
-  get paso() { return this.tema.paso || 0; }
+  get tema() { return completarTema(this.v.partida.tema); }
+  get paso() { return Math.min(PASOS.length - 1, this.tema.paso || 0); }
   set paso(p) { this.tema.paso = Math.max(0, Math.min(PASOS.length - 1, p)); }
-  // el teclado de la mesa y el micro solo pintan en Melodía y Estribillo
-  get conEstudio() { return this.paso >= 4; }
+  // el teclado de la mesa pinta en Pistas
+  get conEstudio() { return this.paso === 3; }
+  irAPista(id) { this.pista = id; this.paso = 3; }
 
   #tocado() { this.v.tic(); this.v.repintar(); }
   #cambio() { if (this.tema.listo) { this.tema.listo = false; this.v.temaCambiado?.(); } }
 
   // ---------- reproductor ----------
-  escuchar(parte = null) {
+  // parte: en bucle (null = el tema entero) · compases: solo los primeros N de la parte
+  // forzar: una pista que suena en esa parte aunque en la mezcla esté apagada (para oírla mientras la compones)
+  escuchar(parte = null, { compases = null, forzar = null } = {}) {
     const m = this.v.motor; if (!m.ctx) return;
     this.estudio.parar(); this.parar();
     const T = temaPropio(this.tema), s = parte ? T.secciones.find(x => x.id === parte) : null;
-    const ini = s ? s.inicio : 0, fin = s ? s.fin : T.total;
+    if (forzar && parte) { T.mezcla = JSON.parse(JSON.stringify(T.mezcla)); T.mezcla[forzar][parte] = true; }
+    const ini = s ? s.inicio : 0, fin = s ? (compases ? Math.min(s.fin, s.inicio + compases * 16) : s.fin) : T.total;
     this.base ||= new Base(m);
     const t0 = m.ahora + 0.12 - ini * T.paso;
     this.base.empezar(T, t0); this.base.sig = ini; this.base.limite = fin;
-    this.prev = { T, ini, fin, t0, parte, iNota: T.notas.findIndex(n => n.paso >= ini) };
+    this.prev = { T, ini, fin, t0, parte, forzar, iNota: T.notas.findIndex(n => n.paso >= ini) };
     this.v.repintar();
   }
   parar() {
@@ -62,8 +68,8 @@ export class SesionUI {
       P.t0 += (P.fin - P.ini) * T.paso; this.base.t0 = P.t0; this.base.sig = P.ini;
       P.iNota = T.notas.findIndex(n => n.paso >= P.ini);
     }
-    // repinta la cabeza de reproducción cada compás
-    const comp = Math.floor((m.ahora - P.t0) / (T.paso * 16));
+    // repinta la cabeza de reproducción cada compás (cada tiempo en Pistas, que lleva rejilla)
+    const comp = Math.floor((m.ahora - P.t0) / (T.paso * (P.forzar ? 4 : 16)));
     if (comp !== P.comp) { P.comp = comp; this.v.repintar(); }
   }
   // parte y compás que suenan ahora (para la cabeza de reproducción)
@@ -84,7 +90,7 @@ export class SesionUI {
     };
     this.chip = chip;
     // barra de pasos + navegación
-    PASOS.forEach((nombre, k) => chip(30 + k * 152, 108, 144, 46, `${k + 1} ${nombre}`, this.paso === k, () => { this.paso = k; }, '#ffd23b', 23));
+    PASOS.forEach((nombre, k) => chip(30 + k * 180, 108, 172, 46, `${k + 1} ${nombre}`, this.paso === k, () => { this.paso = k; }, '#ffd23b', 23));
     chip(950, 108, 74, 46, '◀', false, this.paso > 0 ? () => { this.paso--; } : null);
     if (this.paso < PASOS.length - 1) chip(1032, 108, 218, 46, 'Siguiente ▶', true, () => { this.paso++; }, '#7dffb0');
     else chip(1032, 108, 218, 46, t.listo ? '✔ Listo' : '✔ Tema listo', !t.listo, t.listo ? null : () => this.terminar(), '#7dffb0');
@@ -93,13 +99,10 @@ export class SesionUI {
     if (this.paso === 0) this.#estilo(c, s, chip);
     else if (this.paso === 1) this.#partes(c, s, chip);
     else if (this.paso === 2) this.#bateria(c, s, chip);
-    else if (this.paso === 3) this.#base(c, s, chip);
-    else {
-      this.estudio.cual = this.paso === 4 ? 'melodia' : 'estribillo';
-      this.estudio.pintar(c, s, 90);
-    }
-    // escuchar el tema entero (salvo en Melodía/Estribillo, que tienen su propio bucle)
-    if (this.paso < 4) {
+    else if (this.paso === 3) this.#pistas(c, s, chip);
+    else this.#base(c, s, chip);
+    // escuchar el tema entero (salvo en Pistas, que tiene su propio bucle)
+    if (this.paso !== 3) {
       const entero = this.sonando && !this.prev.parte;
       chip(W - 250, 745, 220, 48, entero ? '■ Parar' : '▶ Escuchar todo', entero, () => (entero ? this.parar() : this.escuchar()), '#7dffb0', 24);
     }
@@ -193,26 +196,50 @@ export class SesionUI {
     c.fillText(this.parteBat === 'break' ? 'Break vacío = tocas libre.' : `Drop final: ${dif.nombre} (${dif.gps.toFixed(1)} golpes/s)`, 690, yb + 32);
   }
 
+  // las tres pistas: pestañas arriba y el estudio (instrumento, rejilla, sonido) debajo
+  #pistas(c, s, chip) {
+    const t = this.tema;
+    PISTAS.forEach((p, k) => {
+      const capa = t[p.id], ins = INSTRUMENTOS.find(i => i.id === capa.instrumento)?.nombre || '', n = capa.riff.filter(g => g >= 0).length;
+      const x = 30 + k * 300, on = this.pista === p.id;
+      c.fillStyle = on ? p.color : '#232633'; rect(c, x, 162, 290, 40, 10); c.fill();
+      c.fillStyle = on ? '#0d0e14' : '#eef0f5'; c.font = `700 22px ${SANS}`;
+      c.fillText(`${p.nombre} · ${n ? `${ins} · ${n} notas` : 'vacía'}`, x + 14, 189);
+      s.boton(x, 158, 290, 48, () => { this.pista = p.id; this.estudio.parar(); this.parar(); this.#tocado(); });
+    });
+    c.fillStyle = '#6b7183'; c.font = `italic 500 20px ${SANS}`; c.fillText('Las tres suenan a la vez', 940, 189);
+    this.estudio.cual = this.pista;
+    this.estudio.pintar(c, s, 90);
+  }
+
   #base(c, s) {
-    const t = this.tema, x0 = 230, cw = 168, y0 = 250, rh = 64, d = this.donde;
+    const t = this.tema, x0 = 250, cw = 166, y0 = 248, rh = 58, d = this.donde;
     PARTES.forEach((p, k) => {
       c.fillStyle = COLOR_PARTE[p.id]; rect(c, x0 + k * cw + 3, 206, cw - 6, 36, 8); c.fill();
       c.fillStyle = '#fff'; c.font = `700 21px ${SANS}`; c.textAlign = 'center'; c.fillText(p.nombre, x0 + k * cw + cw / 2, 231); c.textAlign = 'left';
     });
     CAPAS.forEach((ca, f) => {
-      const y = y0 + f * rh;
-      c.fillStyle = ca.color; c.font = `700 25px ${SANS}`; c.fillText(ca.nombre, 30, y + 40);
+      const y = y0 + f * rh, pista = PISTAS.some(p => p.id === ca.id);
+      if (pista && f === 4) { c.fillStyle = '#2c3042'; c.fillRect(30, y - 2, 1220, 2); }
+      c.fillStyle = ca.color; c.font = `700 25px ${SANS}`; c.fillText(ca.nombre, 30, y + (pista ? 28 : 37));
+      if (pista) {
+        // tus pistas: con su instrumento, y un toque lleva a editarla
+        const capa = t[ca.id], n = capa.riff.filter(g => g >= 0).length;
+        c.fillStyle = '#9aa1b2'; c.font = `500 18px ${SANS}`;
+        c.fillText(n ? `${INSTRUMENTOS.find(i => i.id === capa.instrumento)?.nombre} · editar ✎` : 'vacía · componer ✎', 30, y + 50);
+        s.boton(20, y, x0 - 24, rh, () => { this.irAPista(ca.id); this.#tocado(); });
+      }
       PARTES.forEach((p, k) => {
         const x = x0 + k * cw, on = t.mezcla[ca.id][p.id], aqui = d && d.seccion.id === p.id;
         c.fillStyle = on ? ca.color : aqui ? '#2c3042' : '#1a1c26';
         rect(c, x + 4, y + 4, cw - 8, rh - 8, 8); c.fill();
-        if (on) { c.fillStyle = '#0d0e14'; c.font = `700 20px ${SANS}`; c.textAlign = 'center'; c.fillText('suena', x + cw / 2, y + 39); c.textAlign = 'left'; }
+        if (on) { c.fillStyle = '#0d0e14'; c.font = `700 20px ${SANS}`; c.textAlign = 'center'; c.fillText('suena', x + cw / 2, y + 36); c.textAlign = 'left'; }
         s.boton(x, y, cw, rh, () => { t.mezcla[ca.id][p.id] = !on; this.#cambio(); this.#tocado(); });
       });
     });
     const yb = y0 + CAPAS.length * rh + 30;
     c.fillStyle = '#6b7183'; c.font = `500 22px ${SANS}`;
-    const bajo = t.melodia.bajo.some(b => b) ? 'el tuyo (lo pintas en Melodía)' : 'el del estilo';
-    c.fillText(`Bajo: ${bajo}. Melodía y Estribillo los compones en los pasos 5 y 6.`, 30, yb);
+    const bajo = t.melodia.bajo.some(b => b) ? 'el tuyo (lo pintas en la pista Melodía)' : 'el del estilo';
+    c.fillText(`Bajo: ${bajo}. Toca el nombre de una pista para editarla.`, 30, yb);
   }
 }

@@ -1,8 +1,10 @@
 // Dificultad, estrellas y récords por tema.
-// La dificultad cambia la partitura (Fácil quita adornos, Difícil añade) y lo estricto del juicio.
+// La dificultad cambia la partitura (Aprendiz y Fácil quitan golpes, Difícil añade) y lo estricto del juicio.
+// Lo que la dificultad te quita no desaparece: lo toca la máquina por debajo, más flojo.
 // Los récords se guardan por tema, estilo y dificultad en localStorage.
 
 export const DIFICULTADES = {
+  aprendiz: { nombre: 'Aprendiz', ventana: 0.2, perfecto: 0.07, anticipo: 1.5 },
   facil: { nombre: 'Fácil', ventana: 0.17, perfecto: 0.06 },
   normal: { nombre: 'Normal', ventana: 0.13, perfecto: 0.045 },
   dificil: { nombre: 'Difícil', ventana: 0.1, perfecto: 0.035 },
@@ -11,20 +13,30 @@ const CLAVE_DIF = 'salacero.dificultad', CLAVE_REC = 'salacero.records';
 
 export function dificultadGuardada() {
   const d = localStorage.getItem(CLAVE_DIF);
-  return DIFICULTADES[d] ? d : 'normal';
+  return DIFICULTADES[d] ? d : 'facil';
 }
 export function guardarDificultad(d) { if (DIFICULTADES[d]) localStorage.setItem(CLAVE_DIF, d); }
 
 const PLATILLOS = new Set(['charles', 'charlesAbierto', 'ride']);
 // la partitura según la dificultad (el tema original no se toca)
 export function notasDificultad(tema, dif) {
+  if (dif === 'aprendiz') {
+    // un golpe por tiempo como mucho: bombo en el 1 y el 3, caja en el 2 y el 4, y el crash de los drops
+    return tema.notas.filter(n => {
+      const i = n.paso % 16;
+      if (n.pieza === 'crash') return true;
+      if (n.pieza === 'bombo') return i === 0 || i === 8;
+      if (n.pieza === 'caja') return i === 4 || i === 12;
+      return false;
+    });
+  }
   if (dif === 'facil') {
-    // solo el esqueleto: bombo y caja en los tiempos, platillo a contratiempo y crash
+    // solo el esqueleto: bombo y caja en los tiempos, platillo a contratiempo una vez cada dos tiempos y crash
     return tema.notas.filter(n => {
       const sub = n.paso % 4;
       if (n.pieza === 'crash') return true;
       if (n.pieza === 'bombo' || n.pieza === 'caja') return sub === 0;
-      if (PLATILLOS.has(n.pieza)) return sub === 2;
+      if (PLATILLOS.has(n.pieza)) return n.paso % 8 === 2;
       return false;                                              // sin toms
     });
   }

@@ -199,16 +199,32 @@ function empezarTema() {
   J.climax = J.partida.noche === 2 && J.iTema === J.temas.length - 1;
   climax.reiniciar(); climax.activo = J.climax;
   revelado.mostrar(tema.propio ? tema : null);
+  sala.fijarTitulo(tema.titulo);
   base.empezar(tema, t0);
   // primer tema de la noche 1: ventanas más anchas y pistas en el panel
   J.tutorial = !J.demo && J.partida.noche === 1 && J.iTema === 0;
   const dif = DIFICULTADES[J.dificultad];
-  // tu tema se toca tal cual lo escribiste (la dificultad solo cambia lo estricto del juicio)
-  guia.cargar({ ...tema, notas: tema.propio ? tema.notas : notasDificultad(tema, J.demo ? 'normal' : J.dificultad) }, t0, J.desfase,
-    J.tutorial ? { ventana: Math.max(0.18, dif.ventana), perfecto: Math.max(0.065, dif.perfecto) } : { ventana: dif.ventana, perfecto: dif.perfecto });
+  // la dificultad también simplifica tu tema; lo que no tocas lo toca la máquina por debajo
+  const tuyas = notasDificultad(tema, J.demo ? 'normal' : J.dificultad);
+  const clave = n => `${n.paso}|${n.pieza}`, quedan = new Set(tuyas.map(clave));
+  J.relleno = { notas: tema.notas.filter(n => !quedan.has(clave(n))), i: 0, t0, paso: tema.paso };
+  guia.cargar({ ...tema, notas: tuyas }, t0, J.desfase,
+    { ventana: J.tutorial ? Math.max(0.18, dif.ventana) : dif.ventana, perfecto: J.tutorial ? Math.max(0.065, dif.perfecto) : dif.perfecto, anticipo: dif.anticipo });
   J.estado = 'tocando';
 }
+// la batería que la dificultad te quita suena sola, más floja, para que el tema no se quede cojo
+function programarRelleno() {
+  const R = J.relleno; if (!R || J.estado !== 'tocando') return;
+  const hasta = motor.ahora + 0.15;
+  while (R.i < R.notas.length) {
+    const n = R.notas[R.i], t = R.t0 + n.paso * R.paso;
+    if (t > hasta) break;
+    if (t > motor.ahora - 0.02) motor.golpe(n.pieza, n.pieza === 'bombo' ? 0.6 : 0.42, t);
+    R.i++;
+  }
+}
 function terminarTema() {
+  J.relleno = null;
   base.detener(); revelado.mostrar(null);
   const s = guia.stats;
   const r = { titulo: J.tema.titulo, estilo: J.tema.estiloNombre, precision: guia.precision, rachaMax: s.rachaMax, perfectos: s.perfectos, bien: s.bien, fallos: s.fallos, rellenos: s.rellenos };
@@ -444,7 +460,7 @@ $('lienzo').addEventListener('pointerdown', e => {
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight);
 });
-setInterval(() => base.programar(), 25);
+setInterval(() => { base.programar(); programarRelleno(); }, 25);
 function aviso(t) { const a = $('aviso'); a.textContent = t; a.hidden = false; setTimeout(() => { a.hidden = true; }, 6000); }
 
 // ---------- bucle ----------
@@ -465,7 +481,7 @@ function paso(dt, frame) {
   if (colocarPendiente && renderer.xr.isPresenting) { colocarPendiente = false; colocarEscritorio(); colocarKit(); verVispera(); }
   if (buscarMesa > 0) { buscarMesa -= dt; buscarMesaEn(frame); }
   if (renderer.xr.isPresenting) leerBotones(dt);
-  base.programar();
+  base.programar(); programarRelleno();
 
   // con el menú abierto, las baquetas solo tocan el menú
   const pts = puntas();
@@ -508,16 +524,16 @@ function paso(dt, frame) {
       const s = T.seccionEn(Math.min(Math.floor(pOido), T.total - 1));
       seccion = s; activo = true;
       fase = (((oido - J.t0) / T.beat) % 1 + 1) % 1;
-      if (s.id !== J.seccionId && (s.id === 'drop' || s.id === 'drop2')) {
-        motor.ovacion(motor.ahora + 0.05, (0.3 + 0.7 * J.energia) * (0.3 + 0.7 * J.puertas.asistencia / 150));
-        fx.blinder(1);
-        // confeti en el drop final del último tema (la noche del techo ya tiene sus escombros)
-        if (s.id === 'drop2' && !J.climax && (J.demo || J.iTema === J.temas.length - 1)) fx.confetiYa();
+      if (s.id !== J.seccionId) {
+        const drop = s.id === 'drop' || s.id === 'drop2';
+        if (drop) motor.ovacion(motor.ahora + 0.05, (0.3 + 0.7 * J.energia) * (0.3 + 0.7 * J.puertas.asistencia / 150));
+        // el efecto que pusiste en la mesa de luces para esta parte
+        const ef = J.programa?.[s.id]?.efecto ?? (drop ? 'blinders' : 'nada'), todo = ef === 'todo';
+        if (ef === 'blinders' || todo) fx.blinder(1);
+        if ((ef === 'confeti' || todo) && !J.climax) fx.confetiYa();          // la noche del techo ya tiene sus escombros
+        if ((ef === 'co2' || todo) && J.puertas.inventario.co2 && !J.co2Hecho.has(s.id)) { J.co2Hecho.add(s.id); sala.disparoCO2(); motor.co2(); }
       }
       J.seccionId = s.id;
-      if ((s.id === 'drop' || s.id === 'drop2') && J.puertas.inventario.co2 && !J.co2Hecho.has(s.id)) {
-        J.co2Hecho.add(s.id); sala.disparoCO2(); motor.co2();
-      }
       if (s.id === 'drop2' && !J.dropFinal) {
         J.dropFinal = true;
         const lleno = J.subidon >= 0.8;

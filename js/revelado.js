@@ -29,13 +29,14 @@ export class Revelado {
     const a = this.tema.autor;
     if (id === 'bateria') return Object.values(a.bateria[parte]).some(f => f.some(x => x));
     if (id === 'melodia' && !a.melodia.riff.some(g => g >= 0) && !a.melodia.bajo.some(b => b)) return false;
-    if (id === 'estribillo' && !a.estribillo.riff.some(g => g >= 0)) return false;
+    if ((id === 'estribillo' || id === 'voz') && !a[id]?.riff.some(g => g >= 0)) return false;
     return !!a.mezcla[id]?.[parte];
   }
   #nombre(id) {
     const a = this.tema.autor;
     if (id === 'melodia') return `Melodía (${INSTR[a.melodia.instrumento]})`;
     if (id === 'estribillo') return `Estribillo (${INSTR[a.estribillo.instrumento]})`;
+    if (id === 'voz') return `Voz (${INSTR[a.voz.instrumento]})`;
     return FILAS.find(f => f.id === id).nombre;
   }
 
@@ -65,7 +66,7 @@ export class Revelado {
     c.fillStyle = '#9aa1b2'; c.font = `600 22px ${SANS}`;
     c.fillText(`hecho por ti · ${T.estiloNombre} · ${T.bpm} BPM`, 32, 80);
     // línea de tiempo
-    const x0 = 210, x1 = W - 24, y0 = 100, rh = 30, ancho = x1 - x0;
+    const x0 = 210, x1 = W - 24, y0 = 100, rh = 27, ancho = x1 - x0;
     for (const s of T.secciones) {
       const xa = x0 + ancho * s.inicio / T.total, xb = x0 + ancho * s.fin / T.total;
       c.fillStyle = '#9aa1b2'; c.font = `600 15px ${SANS}`; c.fillText(PARTES.find(x => x.id === s.id).nombre, xa + 4, y0 - 6);

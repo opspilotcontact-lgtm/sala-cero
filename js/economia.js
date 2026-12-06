@@ -40,9 +40,9 @@ export const EXTRAS = [
 // efectos: se compran una vez y quedan para siempre
 export const EFECTOS = [
   { id: 'humo', nombre: 'Máquina de humo', nivel: 1, precio: 120, nota: 'Los haces se ven en el aire' },
-  { id: 'laser', nombre: 'Láser', nivel: 2, precio: 400, nota: 'Foco láser en la mesa de luces' },
-  { id: 'co2', nombre: 'Cañones de CO2', nivel: 2, precio: 300, nota: 'Chorro de frío en cada drop' },
-  { id: 'pantallas', nombre: 'Pantallas 360°', nivel: 2, precio: 1500, nota: 'Las paredes pasan a ser pantalla' },
+  { id: 'laser', nombre: 'Láser', nivel: 1, precio: 300, nota: 'Foco láser en la mesa de luces' },
+  { id: 'co2', nombre: 'Cañones de CO2', nivel: 1, precio: 250, nota: 'Chorro de frío donde lo pongas en la mesa de luces' },
+  { id: 'pantallas', nombre: 'Pantallas 360°', nivel: 1, precio: 800, nota: 'Las paredes de la sala pasan a ser pantalla' },
 ];
 
 // imprevistos: cada víspera Tito plantea uno con dos salidas
